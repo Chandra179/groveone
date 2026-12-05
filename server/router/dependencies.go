@@ -11,6 +11,10 @@ type dependencies struct {
 	requestBodyLimit gin.HandlerFunc
 	readiness        gin.HandlerFunc
 	example          gin.HandlerFunc
+	checkoutAuth     gin.HandlerFunc
+	checkout         gin.HandlerFunc
+	checkoutStatus   gin.HandlerFunc
+	paymentWebhook   gin.HandlerFunc
 }
 
 type DependenciesConfig struct {
@@ -19,6 +23,10 @@ type DependenciesConfig struct {
 	RequestBodyLimit gin.HandlerFunc
 	Readiness        gin.HandlerFunc
 	Example          gin.HandlerFunc
+	CheckoutAuth     gin.HandlerFunc
+	Checkout         gin.HandlerFunc
+	CheckoutStatus   gin.HandlerFunc
+	PaymentWebhook   gin.HandlerFunc
 }
 
 func NewDependencies(deps *DependenciesConfig) *dependencies {
@@ -28,5 +36,9 @@ func NewDependencies(deps *DependenciesConfig) *dependencies {
 		requestBodyLimit: deps.RequestBodyLimit,
 		readiness:        deps.Readiness,
 		example:          deps.Example,
+		checkoutAuth:     deps.CheckoutAuth,
+		checkout:         deps.Checkout,
+		checkoutStatus:   deps.CheckoutStatus,
+		paymentWebhook:   deps.PaymentWebhook,
 	}
 }

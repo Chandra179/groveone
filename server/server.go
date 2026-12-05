@@ -16,7 +16,10 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"groveone/server/config"
+	"groveone/server/internal/checkout"
 	"groveone/server/internal/example"
+	"groveone/server/internal/inventory"
+	"groveone/server/internal/order"
 	"groveone/server/logger"
 	"groveone/server/middleware"
 	"groveone/server/router"
@@ -71,6 +74,17 @@ func runHTTPServer() error {
 		Logger: log,
 		DB:     db,
 	})
+	inventoryDeps := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+	orderDeps := order.NewDependencies(&order.DependenciesConfig{
+		DB:            db,
+		Inventory:     inventoryDeps,
+		WebhookSecret: os.Getenv("PAYMENT_WEBHOOK_SECRET"),
+	})
+	checkoutDeps := checkout.NewDependencies(&checkout.DependenciesConfig{
+		DB:        db,
+		Inventory: inventoryDeps,
+		Orders:    orderDeps,
+	})
 	middlewareDeps := middleware.NewDependencies(log)
 
 	engine := router.NewDependencies(&router.DependenciesConfig{
@@ -79,6 +93,10 @@ func runHTTPServer() error {
 		RequestBodyLimit: middleware.RequestBodyLimit(cfg.HTTP.MaxBodySizeInBytes),
 		Readiness:        readinessHandler(db, badgerDB),
 		Example:          exampleDeps.HandleExample,
+		CheckoutAuth:     middleware.CheckoutGateway(os.Getenv("CHECKOUT_GATEWAY_TOKEN")),
+		Checkout:         checkoutDeps.HandleStartCheckout,
+		CheckoutStatus:   checkoutDeps.HandleCheckoutStatus,
+		PaymentWebhook:   orderDeps.HandlePaymentWebhook,
 	}).New()
 
 	httpServer := &http.Server{

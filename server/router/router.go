@@ -10,6 +10,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 	"go.uber.org/zap"
 
+	"groveone/server/internal/checkout"
 	"groveone/server/middleware"
 )
 
@@ -54,6 +55,13 @@ func (d *dependencies) New() *gin.Engine {
 	}
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 	r.POST("/example", d.example)
+	if d.checkoutAuth != nil && d.checkout != nil && d.checkoutStatus != nil {
+		r.POST("/v1/cart/checkout", d.checkoutAuth, d.checkout)
+		r.GET(checkout.OrderStatusPathPrefix+":order_id", d.checkoutAuth, d.checkoutStatus)
+	}
+	if d.paymentWebhook != nil {
+		r.POST("/v1/payment/webhook", d.paymentWebhook)
+	}
 
 	return r
 }

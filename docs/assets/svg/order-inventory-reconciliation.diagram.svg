@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="656" height="424" viewBox="0 0 656 424" role="img" aria-labelledby="order-inventory-reconciliation-title order-inventory-reconciliation-desc">
+  <title id="order-inventory-reconciliation-title">Order and inventory reconciliation</title>
+  <desc id="order-inventory-reconciliation-desc">Pause affected reservations and alert on-call when stock is overstated, retry a saved inventory task for a stuck order, or send unresolved cases for review while keeping holds with unknown payment status.</desc>
+  <defs>
+    <marker id="order-inventory-reconciliation-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L8 4L0 8Z" fill="#4f5d75"/>
+    </marker>
+  </defs>
+  <style>
+    .flow { fill: none; stroke: #4f5d75; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#order-inventory-reconciliation-arrow); }
+    .terminal, .step { fill: #fff; stroke: #2d3142; stroke-width: 1.2; }
+    .decision { fill: #f5f5f5; stroke: #4f5d75; stroke-width: 1.2; }
+    .focal { fill: #f3f3ff; stroke: #6366f1; stroke-width: 1.4; }
+    .label { font: 600 14px system-ui, sans-serif; fill: #2d3142; text-anchor: middle; }
+    .detail, .branch { fill: #4f5d75; text-anchor: middle; }
+    .detail { font: 400 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .branch { font: 500 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .mask { fill: #fff; }
+  </style>
+  <rect width="656" height="424" rx="12" fill="#fff"/>
+
+  <path class="flow" d="M204 72V92"/>
+  <path class="flow" d="M316 136H416"/>
+  <path class="flow" d="M204 180V212"/>
+  <path class="flow" d="M324 260H416"/>
+  <path class="flow" d="M204 308V344"/>
+  <path class="flow" d="M524 292V364Q524 372 516 372H324"/>
+
+  <rect class="mask" x="348" y="112" width="36" height="16"/>
+  <text class="branch" x="366" y="124">YES</text>
+  <rect class="mask" x="212" y="188" width="28" height="16"/>
+  <text class="branch" x="226" y="200">NO</text>
+  <rect class="mask" x="352" y="236" width="36" height="16"/>
+  <text class="branch" x="370" y="248">YES</text>
+  <rect class="mask" x="212" y="316" width="28" height="16"/>
+  <text class="branch" x="226" y="328">NO</text>
+  <rect class="mask" x="384" y="348" width="80" height="16"/>
+  <text class="branch" x="424" y="360">STILL STUCK</text>
+
+  <ellipse class="terminal" cx="204" cy="48" rx="132" ry="24"/>
+  <text class="label" x="204" y="53">Reconciliation finds an issue</text>
+
+  <polygon class="decision" points="204,92 316,136 204,180 92,136"/>
+  <text class="label" x="204" y="132">Available stock</text>
+  <text class="label" x="204" y="150">overstated?</text>
+  <rect class="focal" x="416" y="104" width="216" height="64" rx="6"/>
+  <text class="label" x="524" y="127">Pause new reservations</text>
+  <text class="detail" x="524" y="145">affected SKU or bucket</text>
+  <text class="detail" x="524" y="159">alert on-call</text>
+
+  <polygon class="decision" points="204,212 324,260 204,308 84,260"/>
+  <text class="label" x="204" y="256">Stuck order with a</text>
+  <text class="label" x="204" y="274">saved inventory task?</text>
+  <rect class="step" x="416" y="228" width="216" height="64" rx="6"/>
+  <text class="label" x="524" y="258">Retry saved task</text>
+  <text class="detail" x="524" y="277">replay the recorded decision</text>
+
+  <rect class="step" x="84" y="344" width="240" height="56" rx="6"/>
+  <text class="label" x="204" y="369">Send for review</text>
+  <text class="detail" x="204" y="387">keep holds if payment is unknown</text>
+</svg>
