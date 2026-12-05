@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="784" height="744" viewBox="0 0 784 744" role="img" aria-labelledby="checkout-flow-title checkout-flow-desc" id="order-inventory-checkout-root">
+<title id="checkout-flow-title">Checkout and reservation</title>
+<desc id="checkout-flow-desc">Checkout reserves all items and saves the workflow and outbox event in one transaction. A confirmed commit returns 202 and the outbox relay starts order setup. Insufficient stock returns 409. If the commit outcome is unknown, return 503 and retry with the same key. Setup and expiry compete for one transition. If setup wins, extend the hold and save the session, then save the order before sharing the payment link. After a crash, resume from the saved checkout state. If expiry wins, release the hold only after confirming no session was or can still be created, or that the session ended unpaid.</desc>
+<defs>
+      <style>#order-inventory-checkout-root { --paper:#f5f5f5;--ink:#2d3142;--muted:#4f5d75;--soft:#5a6580;--accent:#6366f1;--accent-tint:rgba(99,102,241,.08);--link:#2e5aa8;--sans:system-ui,sans-serif;--serif:Georgia,serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace }
+      #order-inventory-checkout-root { color: var(--ink); font-family: var(--sans); }
+      #order-inventory-checkout-root .diagram-container { width:100%;overflow-x:auto }
+      #order-inventory-checkout-root .caption { max-width:72ch;color:var(--muted);font:400 12px/1.5 var(--sans);margin:14px 0 0 }
+      @media print {
+#order-inventory-checkout-root .diagram-container { overflow-x:visible }
+}
+      #order-inventory-checkout-root .paper { fill:#ffffff }
+      #order-inventory-checkout-root .flow { fill:none;stroke:#4f5d75;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round }
+      #order-inventory-checkout-root .async { fill:none;stroke:#5a6580;stroke-width:1.2;stroke-dasharray:5 4;stroke-linecap:round;stroke-linejoin:round }
+      #order-inventory-checkout-root .happy { fill:none;stroke:#6366f1;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round }
+      #order-inventory-checkout-root .start-end { fill:#fff;stroke:#2d3142;stroke-width:1.2 }
+      #order-inventory-checkout-root .step { fill:#fff;stroke:#2d3142;stroke-width:1 }
+      #order-inventory-checkout-root .focal { fill:rgba(99,102,241,.08);stroke:#6366f1;stroke-width:1.4 }
+      #order-inventory-checkout-root .decision { fill:#f5f5f5;stroke:#4f5d75;stroke-width:1.2 }
+      #order-inventory-checkout-root .queue { fill:rgba(45,49,66,.03);stroke:#5a6580;stroke-width:1;stroke-dasharray:4 3 }
+      #order-inventory-checkout-root .node-title { font:600 14px system-ui,sans-serif;fill:#2d3142;text-anchor:middle }
+      #order-inventory-checkout-root .node-sub { font:400 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75;text-anchor:middle }
+      #order-inventory-checkout-root .tag { font:500 8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#5a6580;letter-spacing:.08em }
+      #order-inventory-checkout-root .branch { font:500 8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75;text-anchor:middle;letter-spacing:.04em }
+      #order-inventory-checkout-root .mask { fill:#f5f5f5 }
+      #order-inventory-checkout-root .legend { font:500 10px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75 }</style>
+<marker id="order-inventory-checkout-flow-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#4f5d75"/></marker>
+<marker id="order-inventory-checkout-flow-arrow-accent" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#6366f1"/></marker>
+</defs>
+<style>
+.paper{fill:#ffffff}.flow{fill:none;stroke:#4f5d75;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.async{fill:none;stroke:#5a6580;stroke-width:1.2;stroke-dasharray:5 4;stroke-linecap:round;stroke-linejoin:round}.happy{fill:none;stroke:#6366f1;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.start-end{fill:#fff;stroke:#2d3142;stroke-width:1.2}.step{fill:#fff;stroke:#2d3142;stroke-width:1}.focal{fill:rgba(99,102,241,.08);stroke:#6366f1;stroke-width:1.4}.decision{fill:#f5f5f5;stroke:#4f5d75;stroke-width:1.2}.queue{fill:rgba(45,49,66,.03);stroke:#5a6580;stroke-width:1;stroke-dasharray:4 3}.node-title{font:600 14px system-ui,sans-serif;fill:#2d3142;text-anchor:middle}.node-sub{font:400 11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75;text-anchor:middle}.tag{font:500 8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#5a6580;letter-spacing:.08em}.branch{font:500 8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75;text-anchor:middle;letter-spacing:.04em}.mask{fill:#f5f5f5}.legend{font:500 10px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75}
+</style>
+<rect class="paper" width="784" height="744" rx="12"/>
+<!-- Connectors -->
+<path class="flow" d="M392 116V148" marker-end="url(#order-inventory-checkout-flow-arrow)"/>
+<path class="flow" d="M288 200H240" marker-end="url(#order-inventory-checkout-flow-arrow)"/>
+<path class="flow" d="M496 200H544" marker-end="url(#order-inventory-checkout-flow-arrow)"/>
+<path class="happy" d="M392 252V284"/>
+<path class="happy" d="M392 284H200Q192 284 192 292V320" marker-end="url(#order-inventory-checkout-flow-arrow-accent)"/>
+<path class="async" d="M392 284H584Q592 284 592 292V320" marker-end="url(#order-inventory-checkout-flow-arrow)"/>
+<path class="async" d="M592 392V420Q592 428 584 428H400Q392 428 392 436V448" marker-end="url(#order-inventory-checkout-flow-arrow)"/>
+<path class="happy" d="M320 520V552Q320 560 312 560H208Q200 560 200 568V600" marker-end="url(#order-inventory-checkout-flow-arrow-accent)"/>
+<path class="flow" d="M464 520V552Q464 560 472 560H576Q584 560 584 568V600" marker-end="url(#order-inventory-checkout-flow-arrow)"/>
+<circle cx="392" cy="284" r="3" fill="#6366f1"/>
+
+<rect class="mask" x="404" y="259" width="62" height="14"/><text class="branch" x="435" y="269">COMMITTED</text>
+<rect class="mask" x="224" y="538" width="70" height="14"/><text class="branch" x="259" y="548">SETUP WINS</text>
+<rect class="mask" x="492" y="538" width="70" height="14"/><text class="branch" x="527" y="548">EXPIRY WINS</text>
+
+<!-- Reservation and API outcomes -->
+<rect class="focal" x="240" y="40" width="304" height="76" rx="6"/>
+<text class="tag" x="252" y="56">CHECKOUT API · INVENTORY DATABASE</text>
+<text class="node-title" x="392" y="80">Reserve all items atomically</text>
+<text class="node-sub" x="392" y="100">holds + workflow + OrderRequested outbox</text>
+<polygon class="decision" points="392,148 496,200 392,252 288,200"/>
+<text class="node-title" x="392" y="197">Reservation</text>
+<text class="node-title" x="392" y="215">outcome?</text>
+<ellipse class="start-end" cx="132" cy="200" rx="108" ry="40"/>
+<text class="node-title" x="132" y="198">409 Insufficient stock</text>
+<text class="node-sub" x="132" y="216">reservation rolled back</text>
+<ellipse class="start-end" cx="652" cy="200" rx="108" ry="40"/>
+<text class="node-title" x="652" y="189">503 Commit unknown</text>
+<text class="node-sub" x="652" y="206">retry with the same</text>
+<text class="node-sub" x="652" y="222">idempotency key</text>
+<ellipse class="start-end" cx="192" cy="356" rx="120" ry="36"/>
+<text class="node-title" x="192" y="354">202 Accepted</text>
+<text class="node-sub" x="192" y="372">order ID + status URL</text>
+
+<!-- Durable setup and expiry -->
+<rect class="queue" x="472" y="320" width="240" height="72" rx="6"/>
+<text class="tag" x="484" y="336">DURABLE ASYNC</text>
+<text class="node-title" x="592" y="360">OrderRequested queue</text>
+<text class="node-sub" x="592" y="378">outbox relay retries</text>
+<rect class="step" x="248" y="448" width="288" height="72" rx="6"/>
+<text class="node-title" x="392" y="472">Resolve checkout setup</text>
+<text class="node-sub" x="392" y="490">one transition out of</text>
+<text class="node-sub" x="392" y="506">order_creation_pending</text>
+<rect class="step" x="48" y="600" width="304" height="80" rx="6"/>
+<text class="node-title" x="200" y="625">Extend hold and save session</text>
+<text class="node-sub" x="200" y="644">save order before sharing link</text>
+<text class="node-sub" x="200" y="660">resume from saved state on retry</text>
+<rect class="step" x="432" y="600" width="304" height="80" rx="6"/>
+<text class="node-title" x="584" y="625">Mark expired and verify session</text>
+<text class="node-sub" x="584" y="644">release if no session can exist</text>
+<text class="node-sub" x="584" y="660">or the session ended unpaid</text>
+
+<!-- Bottom legend strip -->
+<line class="flow" x1="40" y1="716" x2="64" y2="716"/><text class="legend" x="74" y="720">SYNCHRONOUS</text>
+<line class="async" x1="204" y1="716" x2="228" y2="716"/><text class="legend" x="238" y="720">DURABLE ASYNC</text>
+<line class="happy" x1="376" y1="716" x2="400" y2="716"/><text class="legend" x="410" y="720">SUCCESS PATH</text>
+</svg>

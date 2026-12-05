@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="order-architecture-title order-architecture-desc" id="order-inventory-architecture-root">
+<title id="order-architecture-title">Order and Inventory Architecture</title>
+<desc id="order-architecture-desc">Checkout reserves stock and writes an outbox event atomically. Durable workers create the order and payment session. A verified payment result triggers an inventory commit or release, and the inventory outbox relay tells the Order Service whether the hold was committed or released.</desc>
+<defs>
+      <style>#order-inventory-architecture-root { --paper:#f5f5f5;--ink:#2d3142;--muted:#4f5d75;--soft:#5a6580;--rule:rgba(45,49,66,.16);--accent:#6366f1;--accent-tint:rgba(99,102,241,.08);--link:#2e5aa8;--font-sans:system-ui,sans-serif;--font-serif:Georgia,serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace }
+      #order-inventory-architecture-root { color: var(--ink); font-family: var(--font-sans); }
+      #order-inventory-architecture-root .diagram-container { width:100%;overflow-x:auto }
+      #order-inventory-architecture-root .caption { font:400 12px/1.5 var(--font-sans);color:var(--muted);max-width:72ch;margin:14px 0 0 }
+      @media print {
+#order-inventory-architecture-root .diagram-container { overflow-x:visible }
+}
+      #order-inventory-architecture-root .paper { fill:#ffffff }
+      #order-inventory-architecture-root .zone { fill:rgba(45,49,66,.02);stroke:rgba(45,49,66,.16);stroke-width:1 }
+      #order-inventory-architecture-root .zone-label { font:500 8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#5a6580;letter-spacing:.14em }
+      #order-inventory-architecture-root .edge { fill:none;stroke:#4f5d75;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round }
+      #order-inventory-architecture-root .async { fill:none;stroke:#5a6580;stroke-width:1.2;stroke-dasharray:5 4;stroke-linecap:round;stroke-linejoin:round }
+      #order-inventory-architecture-root .external-edge { fill:none;stroke:#2e5aa8;stroke-width:1.2;stroke-dasharray:5 4;stroke-linecap:round;stroke-linejoin:round }
+      #order-inventory-architecture-root .focal { fill:rgba(99,102,241,.08);stroke:#6366f1;stroke-width:1.4 }
+      #order-inventory-architecture-root .backend { fill:#fff;stroke:#2d3142;stroke-width:1 }
+      #order-inventory-architecture-root .store { fill:rgba(45,49,66,.05);stroke:#4f5d75;stroke-width:1 }
+      #order-inventory-architecture-root .external { fill:rgba(45,49,66,.03);stroke:rgba(45,49,66,.3);stroke-width:1 }
+      #order-inventory-architecture-root .queue { fill:#fff;stroke:#5a6580;stroke-width:1;stroke-dasharray:4 3 }
+      #order-inventory-architecture-root .node-title { font:600 12px system-ui,sans-serif;fill:#2d3142;text-anchor:middle }
+      #order-inventory-architecture-root .node-sub { font:400 9px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75;text-anchor:middle }
+      #order-inventory-architecture-root .edge-label { font:500 8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75;text-anchor:middle;letter-spacing:.04em }
+      #order-inventory-architecture-root .legend { font:500 9px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75 }
+      #order-inventory-architecture-root .tag { font:500 7px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#5a6580;letter-spacing:.08em }
+      #order-inventory-architecture-root .mask { fill:#f5f5f5 }</style>
+<marker id="order-inventory-architecture-arrow-muted" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#4f5d75"/></marker>
+<marker id="order-inventory-architecture-arrow-link" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#2e5aa8"/></marker>
+<marker id="order-inventory-architecture-arrow-accent" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#6366f1"/></marker>
+</defs>
+<style>
+.paper{fill:#ffffff}.zone{fill:rgba(45,49,66,.02);stroke:rgba(45,49,66,.16);stroke-width:1}.zone-label{font:500 8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#5a6580;letter-spacing:.14em}.edge{fill:none;stroke:#4f5d75;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.async{fill:none;stroke:#5a6580;stroke-width:1.2;stroke-dasharray:5 4;stroke-linecap:round;stroke-linejoin:round}.external-edge{fill:none;stroke:#2e5aa8;stroke-width:1.2;stroke-dasharray:5 4;stroke-linecap:round;stroke-linejoin:round}.focal{fill:rgba(99,102,241,.08);stroke:#6366f1;stroke-width:1.4}.backend{fill:#fff;stroke:#2d3142;stroke-width:1}.store{fill:rgba(45,49,66,.05);stroke:#4f5d75;stroke-width:1}.external{fill:rgba(45,49,66,.03);stroke:rgba(45,49,66,.3);stroke-width:1}.queue{fill:#fff;stroke:#5a6580;stroke-width:1;stroke-dasharray:4 3}.node-title{font:600 12px system-ui,sans-serif;fill:#2d3142;text-anchor:middle}.node-sub{font:400 9px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75;text-anchor:middle}.edge-label{font:500 8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75;text-anchor:middle;letter-spacing:.04em}.legend{font:500 9px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#4f5d75}.tag{font:500 7px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#5a6580;letter-spacing:.08em}.mask{fill:#f5f5f5}
+</style>
+<rect class="paper" width="960" height="600" rx="12"/>
+<rect class="zone" x="40" y="92" width="300" height="204" rx="8"/>
+<rect class="mask" x="52" y="96" width="105" height="14"/><text class="zone-label" x="56" y="106">CHECKOUT</text>
+<rect class="zone" x="360" y="92" width="560" height="204" rx="8"/>
+<rect class="mask" x="372" y="96" width="155" height="14"/><text class="zone-label" x="376" y="106">ORDER CREATION</text>
+<rect class="zone" x="360" y="324" width="560" height="204" rx="8"/>
+<rect class="mask" x="372" y="328" width="210" height="14"/><text class="zone-label" x="376" y="338">PAYMENT + INVENTORY FINALIZATION</text>
+
+<!-- Connectors are behind nodes. -->
+<path class="edge" d="M156 202H192" marker-end="url(#order-inventory-architecture-arrow-muted)"/>
+<path class="edge" d="M336 202H380" marker-end="url(#order-inventory-architecture-arrow-accent)"/>
+<path class="async" d="M536 202H572" marker-end="url(#order-inventory-architecture-arrow-muted)"/>
+<path class="async" d="M736 202H768" marker-end="url(#order-inventory-architecture-arrow-muted)"/>
+<path class="external-edge" d="M840 240V364" marker-end="url(#order-inventory-architecture-arrow-link)"/>
+<path class="external-edge" d="M768 402H736" marker-end="url(#order-inventory-architecture-arrow-link)"/>
+<path class="async" d="M572 402H536" marker-end="url(#order-inventory-architecture-arrow-muted)"/>
+<path class="async" d="M380 402H336" marker-end="url(#order-inventory-architecture-arrow-muted)"/>
+<path class="async" d="M264 364V320H412V242" marker-end="url(#order-inventory-architecture-arrow-muted)"/>
+<path class="async" d="M458 160V140Q458 132 466 132H832Q840 132 840 140V164" marker-end="url(#order-inventory-architecture-arrow-muted)"/>
+<rect class="paper" x="575" y="112" width="148" height="12" rx="2"/><text class="edge-label" x="649" y="121">HOLD COMMITTED OR RELEASED</text>
+
+<!-- Nodes -->
+<rect class="backend" x="48" y="172" width="108" height="60" rx="6"/><text class="tag" x="58" y="185">CLIENT</text><text class="node-title" x="102" y="206">Shopper</text><text class="node-sub" x="102" y="221">checkout</text>
+<rect class="backend" x="192" y="164" width="144" height="76" rx="6"/><text class="tag" x="202" y="178">API</text><text class="node-title" x="264" y="204">Checkout API</text><text class="node-sub" x="264" y="222">idempotent request</text>
+<rect class="focal" x="380" y="160" width="156" height="82" rx="6"/><text class="tag" x="390" y="175">SOURCE OF TRUTH</text><text class="node-title" x="458" y="201">Inventory Database</text><text class="node-sub" x="458" y="220">reservation + outbox txn</text>
+<rect class="queue" x="572" y="164" width="164" height="76" rx="6"/><text class="tag" x="582" y="178">DURABLE ASYNC</text><text class="node-title" x="654" y="204">Order Creation</text><text class="node-sub" x="654" y="222">durable queue + worker</text>
+<rect class="store" x="768" y="164" width="144" height="76" rx="6"/><text class="tag" x="778" y="178">ORDER STATE</text><text class="node-title" x="840" y="204">Order Service + DB</text><text class="node-sub" x="840" y="222">order + inventory result</text>
+<rect class="external" x="768" y="364" width="144" height="76" rx="6"/><text class="tag" x="778" y="378">EXTERNAL</text><text class="node-title" x="840" y="404">Payment Provider</text><text class="node-sub" x="840" y="422">session + outcome</text>
+<rect class="queue" x="572" y="364" width="164" height="76" rx="6"/><text class="tag" x="582" y="378">DURABLE ASYNC</text><text class="node-title" x="654" y="404">Payment Event Intake</text><text class="node-sub" x="654" y="422">verified + durably queued</text>
+<rect class="backend" x="380" y="364" width="156" height="76" rx="6"/><text class="tag" x="390" y="378">ORDER DATABASE</text><text class="node-title" x="458" y="404">Finalize Worker</text><text class="node-sub" x="458" y="422">paid/release state + task</text>
+<rect class="backend" x="192" y="364" width="144" height="76" rx="6"/><text class="tag" x="202" y="378">INVENTORY TASK</text><text class="node-title" x="264" y="404">Inventory Worker</text><text class="node-sub" x="264" y="422">commit or release once</text>
+
+<!-- Quiet legend strip -->
+<line class="edge" x1="56" y1="566" x2="88" y2="566"/><text class="legend" x="98" y="569">SYNCHRONOUS</text>
+<line class="async" x1="244" y1="566" x2="276" y2="566"/><text class="legend" x="286" y="569">DURABLE ASYNC</text>
+<line class="external-edge" x1="442" y1="566" x2="474" y2="566"/><text class="legend" x="484" y="569">PAYMENT PROVIDER FLOW</text>
+<text class="legend" x="916" y="569" text-anchor="end">FINAL ONLY AFTER INVENTORY CONFIRMS</text>
+</svg>
