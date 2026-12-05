@@ -18,7 +18,7 @@ middleware:
     query_allowlist: ["page", "limit", "cursor"]
 
 sqlite:
-  dsn: "lux.db"
+  dsn: "groveone.db"
 
 badger:
-  dir: "lux"
+  dir: "groveone"

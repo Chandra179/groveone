@@ -1,8 +1,8 @@
 package main
 
-import "github.com/Chandra179/lux/server"
+import "groveone/server"
 
-// @title           Lux API
+// @title           Groveone API
 // @version         1.0.0
 // @description     Modular monolith API server
 func main() {

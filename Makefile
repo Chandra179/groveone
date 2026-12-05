@@ -15,10 +15,10 @@ all: verify lint test build
 
 build:
 	@mkdir -p "$(dir $(BINARY))"
-	CGO_ENABLED=0 $(GO) build -trimpath -o "$(BINARY)" ./server/cmd/example
+	CGO_ENABLED=0 $(GO) build -trimpath -o "$(BINARY)" ./server/cmd/groveone
 
 run:
-	APP_ENVIRONMENT="$(APP_ENVIRONMENT)" SQLITE_DSN="$(SQLITE_DSN)" BADGER_DIR="$(BADGER_DIR)" $(GO) run ./server/cmd/example
+	APP_ENVIRONMENT="$(APP_ENVIRONMENT)" SQLITE_DSN="$(SQLITE_DSN)" BADGER_DIR="$(BADGER_DIR)" $(GO) run ./server/cmd/groveone
 
 test:
 	$(GO) test -short -race -count=1 ./...

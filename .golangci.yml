@@ -20,7 +20,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/Chandra179/lux
+        - groveone
 
 run:
   timeout: 5m

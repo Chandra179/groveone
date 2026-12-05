@@ -15,12 +15,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/Chandra179/lux/server/config"
-	"github.com/Chandra179/lux/server/internal/example"
-	"github.com/Chandra179/lux/server/logger"
-	"github.com/Chandra179/lux/server/middleware"
-	"github.com/Chandra179/lux/server/router"
-	"github.com/Chandra179/lux/server/store"
+	"groveone/server/config"
+	"groveone/server/internal/example"
+	"groveone/server/logger"
+	"groveone/server/middleware"
+	"groveone/server/router"
+	"groveone/server/store"
 )
 
 // RunHttpServer starts the configured HTTP server and blocks until it receives
