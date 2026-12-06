@@ -28,6 +28,15 @@ func (d *dependencies) Release(ctx context.Context, orderID string) error {
 
 func (d *dependencies) settleOrderHolds(ctx context.Context, orderID string, state holdState, eventType string) error {
 	return d.runWriteTransactionWithRetry(ctx, func(tx *sql.Tx) error {
+		var bucketHolds int64
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bucket_holds WHERE order_id = ?`,
+			orderID).Scan(&bucketHolds); err != nil {
+			return fmt.Errorf("count bucket holds: %w", err)
+		}
+		if bucketHolds > 0 {
+			return settleBucketHolds(ctx, tx, orderID, state, eventType)
+		}
+
 		result, err := tx.ExecContext(ctx, `UPDATE inventory_holds SET state = ?
 			WHERE order_id = ? AND state = ?`, state, orderID, holdReserved)
 		if err != nil {
@@ -73,4 +82,89 @@ func (d *dependencies) settleOrderHolds(ctx context.Context, orderID string, sta
 		}
 		return insertOutboxEvent(ctx, tx, event.EventID, orderID, eventType, event.OccurredAt, event)
 	})
+}
+
+func settleBucketHolds(ctx context.Context, tx *sql.Tx, orderID string, state holdState, eventType string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT inventory_id, bucket_id, quantity, state
+		FROM bucket_holds WHERE order_id = ? ORDER BY inventory_id, bucket_id`, orderID)
+	if err != nil {
+		return fmt.Errorf("read bucket holds: %w", err)
+	}
+
+	type bucketHold struct {
+		inventoryID string
+		bucketID    int64
+		quantity    int64
+	}
+	var (
+		holds   []bucketHold
+		total   int64
+		settled int64
+	)
+	for rows.Next() {
+		var (
+			hold bucketHold
+			raw  string
+		)
+		if scanErr := rows.Scan(&hold.inventoryID, &hold.bucketID, &hold.quantity, &raw); scanErr != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan bucket hold: %w", scanErr)
+		}
+		total++
+		if holdState(raw) == state {
+			settled++
+		}
+		holds = append(holds, hold)
+	}
+	rowsErr := rows.Err()
+	closeErr := rows.Close()
+	if rowsErr == nil {
+		rowsErr = closeErr
+	}
+	if rowsErr != nil {
+		return fmt.Errorf("read bucket holds: %w", rowsErr)
+	}
+
+	switch {
+	case total == 0:
+		return ErrReservationNotFound
+	case settled == total:
+		return nil
+	case settled != 0:
+		return ErrSettlementConflict
+	}
+
+	result, err := tx.ExecContext(ctx, `UPDATE bucket_holds SET state = ?
+		WHERE order_id = ? AND state = ?`, state, orderID, holdReserved)
+	if err != nil {
+		return fmt.Errorf("transition bucket holds: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read bucket hold transition result: %w", err)
+	}
+	if changed != total {
+		return ErrSettlementConflict
+	}
+
+	if state == holdReleased {
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		for _, hold := range holds {
+			if _, err := tx.ExecContext(ctx, `UPDATE inventory_buckets
+				SET available = available + ?, version = version + 1, updated_at = ?
+				WHERE inventory_id = ? AND bucket_id = ?`,
+				hold.quantity, now, hold.inventoryID, hold.bucketID); err != nil {
+				return fmt.Errorf("restore bucket stock: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = ?`,
+				hold.inventoryID); err != nil {
+				return fmt.Errorf("clear sold-out flag after release: %w", err)
+			}
+		}
+	}
+
+	event := inventoryResult{
+		EventID: uuid.NewString(), OrderID: orderID, State: state, OccurredAt: time.Now().UTC(),
+	}
+	return insertOutboxEvent(ctx, tx, event.EventID, orderID, eventType, event.OccurredAt, event)
 }

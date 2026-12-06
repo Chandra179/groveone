@@ -37,15 +37,15 @@ func checkoutDB(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 
-	for _, name := range []string{"00002_create_inventory.sql", "00003_create_checkout_requests.sql", "00004_extend_inventory_checkout_and_outbox.sql", "00005_create_orders.sql"} {
-		migration, readErr := os.ReadFile(filepath.Join("../../store/migrations/sqlite", name))
+	for _, name := range []string{"sqlite/00002_create_inventory.sql", "sqlite/00003_create_checkout_requests.sql", "sqlite/00004_extend_inventory_checkout_and_outbox.sql", "sqlite/00006_add_stock_invariants.sql", "sqlite/00007_create_flash_sale.sql", "orders/00001_create_orders.sql", "orders/00002_create_payment_reconciliations.sql"} {
+		migration, readErr := os.ReadFile(filepath.Join("../../store/migrations", name))
 		require.NoError(t, readErr)
 		up, _, found := strings.Cut(string(migration), "-- +goose Down")
 		require.True(t, found)
 		_, err = db.ExecContext(t.Context(), up)
 		require.NoError(t, err)
 	}
-	_, err = db.ExecContext(t.Context(), `INSERT INTO inventory_stock (sku, available) VALUES ('apple', 3), ('pear', 1)`)
+	_, err = db.ExecContext(t.Context(), `INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', 3, 3), ('pear', 1, 1)`)
 	require.NoError(t, err)
 	return db
 }

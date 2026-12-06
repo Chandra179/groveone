@@ -7,6 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SQLITE_DSN: lux.db
+      ORDER_SQLITE_DSN: lux-orders.db
       BADGER_DIR: lux
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +48,9 @@ jobs:
         run: go test -short -race -count=1 ./...
 
       - name: Migrate
-        run: go run github.com/pressly/goose/v3/cmd/goose@latest -dir server/store/migrations/sqlite sqlite3 "$SQLITE_DSN" up
+        run: |
+          go run github.com/pressly/goose/v3/cmd/goose@latest -dir server/store/migrations/sqlite sqlite3 "$SQLITE_DSN" up
+          go run github.com/pressly/goose/v3/cmd/goose@latest -dir server/store/migrations/orders sqlite3 "$ORDER_SQLITE_DSN" up
 
       - name: Build
         run: go build ./...

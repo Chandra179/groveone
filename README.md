@@ -1,3 +1,8 @@
+## Documentation
+
+- [Order and inventory system](./docs/order-inventory-system.md)
+- [Capacity evidence](./docs/capacity-evidence.md)
+
 ## Directory structure
 
 ```text

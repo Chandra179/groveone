@@ -18,7 +18,12 @@ type reservationQuerier interface {
 func loadReservation(ctx context.Context, db reservationQuerier, orderID string) (Reservation, error) {
 	rows, err := db.QueryContext(ctx, `SELECT checkout.checkout_state, checkout.setup_deadline,
 		COALESCE(checkout.payment_deadline, ''), COALESCE(checkout.session_ref, ''), hold.sku, hold.quantity
-		FROM inventory_checkouts AS checkout JOIN inventory_holds AS hold ON hold.order_id = checkout.order_id
+		FROM inventory_checkouts AS checkout
+		JOIN (
+			SELECT order_id, sku, quantity FROM inventory_holds
+			UNION ALL
+			SELECT order_id, inventory_id AS sku, quantity FROM bucket_holds
+		) AS hold ON hold.order_id = checkout.order_id
 		WHERE checkout.order_id = ? ORDER BY hold.sku`, orderID)
 	if err != nil {
 		return Reservation{}, fmt.Errorf("load inventory reservation: %w", err)

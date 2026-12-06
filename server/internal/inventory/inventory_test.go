@@ -21,7 +21,7 @@ func inventoryDB(t *testing.T) *sql.DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 
-	for _, name := range []string{"00002_create_inventory.sql", "00004_extend_inventory_checkout_and_outbox.sql"} {
+	for _, name := range []string{"00002_create_inventory.sql", "00003_create_checkout_requests.sql", "00004_extend_inventory_checkout_and_outbox.sql", "00006_add_stock_invariants.sql", "00007_create_flash_sale.sql"} {
 		migration, readErr := os.ReadFile(filepath.Join("../../store/migrations/sqlite", name))
 		require.NoError(t, readErr)
 		up, _, found := strings.Cut(string(migration), "-- +goose Down")
@@ -29,7 +29,7 @@ func inventoryDB(t *testing.T) *sql.DB {
 		_, err = db.ExecContext(t.Context(), up)
 		require.NoError(t, err)
 	}
-	_, err = db.ExecContext(t.Context(), `INSERT INTO inventory_stock (sku, available) VALUES ('apple', 3), ('pear', 1)`)
+	_, err = db.ExecContext(t.Context(), `INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', 3, 3), ('pear', 1, 1)`)
 	require.NoError(t, err)
 	return db
 }
@@ -314,4 +314,250 @@ func TestCheckoutLifecycleTransitionsAndOutboxRelay(t *testing.T) {
 		PaymentDeadline: paymentDeadline,
 	})
 	require.ErrorIs(t, err, inventory.ErrSetupExpired)
+}
+
+func TestReconcileStockPausesOverstatedStock(t *testing.T) {
+	db := inventoryDB(t)
+	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+
+	_, err := service.Reserve(t.Context(), request("order-1", inventory.Item{SKU: "apple", Quantity: 1}))
+	require.NoError(t, err)
+
+	report, err := service.ReconcileStock(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, report.Discrepancies)
+	require.Empty(t, report.Paused)
+
+	// Overstate available as if a stock update were lost or double-counted.
+	_, err = db.ExecContext(t.Context(), `UPDATE inventory_stock SET available = 3 WHERE sku = 'apple'`)
+	require.NoError(t, err)
+
+	report, err = service.ReconcileStock(t.Context())
+	require.NoError(t, err)
+	require.Len(t, report.Discrepancies, 1)
+	disc := report.Discrepancies[0]
+	require.Equal(t, "apple", disc.SKU)
+	require.Equal(t, int64(3), disc.Available)
+	require.Equal(t, int64(2), disc.Expected)
+	require.True(t, disc.Overstated)
+	require.True(t, disc.Paused)
+	require.Equal(t, []string{"apple"}, report.Paused)
+
+	// New reservations for an overstated SKU are paused.
+	_, err = service.Reserve(t.Context(), request("order-2", inventory.Item{SKU: "apple", Quantity: 1}))
+	require.ErrorIs(t, err, inventory.ErrReservationsPaused)
+
+	require.NoError(t, service.SetReservationsPaused(t.Context(), "apple", false))
+	// Correct the overstated count before resuming, then new reservations succeed.
+	_, err = db.ExecContext(t.Context(), `UPDATE inventory_stock SET available = 2 WHERE sku = 'apple'`)
+	require.NoError(t, err)
+	_, err = service.Reserve(t.Context(), request("order-2", inventory.Item{SKU: "apple", Quantity: 1}))
+	require.NoError(t, err)
+
+	// Understated stock is reported for review but does not pause reservations.
+	_, err = db.ExecContext(t.Context(), `UPDATE inventory_stock SET available = 0 WHERE sku = 'pear'`)
+	require.NoError(t, err)
+	report, err = service.ReconcileStock(t.Context())
+	require.NoError(t, err)
+	require.Len(t, report.Discrepancies, 1)
+	require.Equal(t, "pear", report.Discrepancies[0].SKU)
+	require.False(t, report.Discrepancies[0].Overstated)
+	require.False(t, report.Discrepancies[0].Paused)
+	require.Empty(t, report.Paused)
+}
+
+func TestSetReservationsPausedRejectsUnknownSKU(t *testing.T) {
+	db := inventoryDB(t)
+	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+	require.ErrorIs(t, service.SetReservationsPaused(t.Context(), "unknown", true), inventory.ErrStockNotFound)
+}
+
+func bucketRequest(orderID string, quantity int64) inventory.BucketReserveRequest {
+	return inventory.BucketReserveRequest{
+		OrderID:        orderID,
+		IdempotencyKey: "key-" + orderID,
+		InventoryID:    "drop",
+		BucketID:       1,
+		AttemptVersion: 1,
+		Quantity:       quantity,
+		SetupDeadline:  time.Now().UTC().Add(5 * time.Minute),
+	}
+}
+
+func TestReserveBucketPersistsRejectionAndBlocksDelayedRetry(t *testing.T) {
+	db := inventoryDB(t)
+	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+	require.NoError(t, service.ProvisionBuckets(t.Context(), "drop", 1, 1))
+
+	input := bucketRequest("bucket-1", 2)
+	_, err := service.ReserveBucket(t.Context(), input)
+	require.ErrorIs(t, err, inventory.ErrInsufficientStock)
+
+	var outcome string
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT outcome FROM inventory_attempts WHERE order_id = 'bucket-1'`).Scan(&outcome))
+	require.Equal(t, "rejected", outcome)
+
+	// Even after replenishment, a delayed copy of the rejected attempt cannot
+	// reserve stock.
+	require.NoError(t, service.ProvisionBuckets(t.Context(), "drop", 1, 1))
+	_, err = service.ReserveBucket(t.Context(), input)
+	require.ErrorIs(t, err, inventory.ErrInsufficientStock)
+	buckets, err := service.ListBuckets(t.Context(), "drop")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), buckets[0].Available)
+
+	next := bucketRequest("bucket-2", 1)
+	next.AttemptVersion = 2
+	_, err = service.ReserveBucket(t.Context(), next)
+	require.NoError(t, err)
+	buckets, err = service.ListBuckets(t.Context(), "drop")
+	require.NoError(t, err)
+	require.Zero(t, buckets[0].Available)
+}
+
+func TestSoldOutFlagCoversFreshZeroAndUnknownStatus(t *testing.T) {
+	db := inventoryDB(t)
+	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+	require.NoError(t, service.ProvisionBuckets(t.Context(), "drop", 1, 1))
+	now := time.Now().UTC()
+
+	status, err := service.CheckSoldOut(t.Context(), "drop", now)
+	require.NoError(t, err)
+	require.False(t, status.SoldOut)
+
+	_, err = service.ReserveBucket(t.Context(), bucketRequest("bucket-1", 1))
+	require.NoError(t, err)
+
+	status, err = service.CheckSoldOut(t.Context(), "drop", now.Add(100*time.Millisecond))
+	require.NoError(t, err)
+	require.True(t, status.SoldOut)
+
+	status, err = service.CheckSoldOut(t.Context(), "drop", now.Add(time.Second))
+	require.NoError(t, err)
+	require.True(t, status.SoldOut)
+
+	// The flag expired and the bucket reports are stale: status is unknown
+	// until a later refresh.
+	status, err = service.CheckSoldOut(t.Context(), "drop", now.Add(3*time.Second))
+	require.NoError(t, err)
+	require.True(t, status.Retryable)
+
+	// Releasing stock clears the sold-out state.
+	require.NoError(t, service.Release(t.Context(), "bucket-1"))
+	status, err = service.CheckSoldOut(t.Context(), "drop", time.Now().UTC())
+	require.NoError(t, err)
+	require.False(t, status.SoldOut)
+	require.False(t, status.Retryable)
+}
+
+// A rejection is recorded per (order, bucket), so moving the same order to a
+// different bucket must still be able to reserve stock.
+func TestReserveBucketRejectionDoesNotBlockAnotherBucket(t *testing.T) {
+	db := inventoryDB(t)
+	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+	require.NoError(t, service.ProvisionBuckets(t.Context(), "drop", 2, 1))
+
+	_, err := db.ExecContext(t.Context(),
+		`UPDATE inventory_buckets SET available = 0 WHERE inventory_id = 'drop' AND bucket_id = 1`)
+	require.NoError(t, err)
+
+	first := bucketRequest("bucket-order", 1)
+	first.BucketID = 1
+	first.AttemptVersion = 1
+	_, err = service.ReserveBucket(t.Context(), first)
+	require.ErrorIs(t, err, inventory.ErrInsufficientStock)
+
+	second := first
+	second.BucketID = 2
+	second.AttemptVersion = 2
+	reservation, err := service.ReserveBucket(t.Context(), second)
+	require.NoError(t, err)
+	require.Equal(t, "bucket-order", reservation.OrderID)
+
+	var rejected, reserved int
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM inventory_attempts
+		WHERE order_id = 'bucket-order' AND bucket_id = 1 AND outcome = 'rejected'`).Scan(&rejected))
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM inventory_attempts
+		WHERE order_id = 'bucket-order' AND bucket_id = 2 AND outcome = 'reserved'`).Scan(&reserved))
+	require.Equal(t, 1, rejected)
+	require.Equal(t, 1, reserved)
+
+	buckets, err := service.ListBuckets(t.Context(), "drop")
+	require.NoError(t, err)
+	require.Zero(t, buckets[0].Available)
+	require.Zero(t, buckets[1].Available)
+}
+
+func TestReconcileStockPausesOverstatedBucket(t *testing.T) {
+	db := inventoryDB(t)
+	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+	require.NoError(t, service.ProvisionBuckets(t.Context(), "drop", 2, 2))
+
+	first := bucketRequest("bucket-order-1", 1)
+	first.BucketID = 1
+	_, err := service.ReserveBucket(t.Context(), first)
+	require.NoError(t, err)
+
+	report, err := service.ReconcileStock(t.Context())
+	require.NoError(t, err)
+	require.Empty(t, report.BucketDiscrepancies)
+
+	// Overstate bucket 1: it now reports more stock than its holds account for.
+	_, err = db.ExecContext(t.Context(),
+		`UPDATE inventory_buckets SET available = 2 WHERE inventory_id = 'drop' AND bucket_id = 1`)
+	require.NoError(t, err)
+
+	report, err = service.ReconcileStock(t.Context())
+	require.NoError(t, err)
+	require.Len(t, report.BucketDiscrepancies, 1)
+	disc := report.BucketDiscrepancies[0]
+	require.Equal(t, "drop", disc.InventoryID)
+	require.Equal(t, int64(1), disc.BucketID)
+	require.Equal(t, int64(2), disc.Available)
+	require.Equal(t, int64(1), disc.Expected)
+	require.True(t, disc.Overstated)
+	require.True(t, disc.Paused)
+	require.Equal(t, []inventory.BucketRef{{InventoryID: "drop", BucketID: 1}}, report.PausedBuckets)
+
+	buckets, err := service.ListBuckets(t.Context(), "drop")
+	require.NoError(t, err)
+	require.True(t, buckets[0].Paused)
+	require.False(t, buckets[1].Paused)
+
+	// The paused bucket rejects new orders, but its sibling still reserves.
+	_, err = service.ReserveBucket(t.Context(), bucketRequest("bucket-order-2", 1))
+	require.ErrorIs(t, err, inventory.ErrInsufficientStock)
+
+	sibling := bucketRequest("bucket-order-3", 1)
+	sibling.BucketID = 2
+	_, err = service.ReserveBucket(t.Context(), sibling)
+	require.NoError(t, err)
+
+	// Understated stock is reported for review but is not paused.
+	_, err = db.ExecContext(t.Context(),
+		`UPDATE inventory_buckets SET available = 0 WHERE inventory_id = 'drop' AND bucket_id = 2`)
+	require.NoError(t, err)
+	report, err = service.ReconcileStock(t.Context())
+	require.NoError(t, err)
+	// Bucket 1 is still paused and reported; bucket 2 is newly understated.
+	require.Len(t, report.BucketDiscrepancies, 2)
+	understated := report.BucketDiscrepancies[1]
+	require.Equal(t, int64(2), understated.BucketID)
+	require.False(t, understated.Overstated)
+	require.False(t, understated.Paused)
+	require.Empty(t, report.PausedBuckets)
+
+	require.NoError(t, service.SetBucketReservationsPaused(t.Context(), "drop", 1, false))
+	_, err = service.ReserveBucket(t.Context(), bucketRequest("bucket-order-4", 1))
+	require.NoError(t, err)
+}
+
+func TestSetBucketReservationsPausedRejectsUnknownBucket(t *testing.T) {
+	db := inventoryDB(t)
+	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+	require.NoError(t, service.ProvisionBuckets(t.Context(), "drop", 1, 1))
+	require.ErrorIs(t,
+		service.SetBucketReservationsPaused(t.Context(), "drop", 9, true),
+		inventory.ErrBucketNotFound)
 }

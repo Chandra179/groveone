@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"groveone/server/store"
 )
 
@@ -73,8 +75,9 @@ func (d *dependencies) processPaymentEvent(ctx context.Context, ev PaymentWebhoo
 		}
 		defer func() { _ = tx.Rollback() }()
 
-		var orderState string
-		err = tx.QueryRowContext(ctx, `SELECT order_state FROM orders WHERE order_id = ?`, ev.OrderID).Scan(&orderState)
+		var orderState, existingTxID string
+		err = tx.QueryRowContext(ctx, `SELECT order_state, COALESCE(payment_vendor_tx_id, '')
+			FROM orders WHERE order_id = ?`, ev.OrderID).Scan(&orderState, &existingTxID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrOrderNotFound
 		}
@@ -82,27 +85,45 @@ func (d *dependencies) processPaymentEvent(ctx context.Context, ev PaymentWebhoo
 			return fmt.Errorf("load order for payment event: %w", err)
 		}
 
-		// Only the first transition out of pending_payment records the decision and inventory task.
-		// Late events (e.g., paid after release was already decided) are marked processed without altering the decision.
-		if orderState == StatePendingPayment {
-			res, err := tx.ExecContext(ctx, `UPDATE orders
-				SET order_state = ?, payment_vendor_tx_id = ?, updated_at = ?
-				WHERE order_id = ? AND order_state = ?`,
-				nextState, ev.PaymentVendorTxID, nowStr, ev.OrderID, StatePendingPayment)
-			if err != nil {
-				return fmt.Errorf("update order state for payment: %w", err)
+		if reason := paymentReconciliationReason(orderState, existingTxID, ev); reason != "" {
+			// The release/finalize decision is final. A payment that arrives
+			// afterwards is refunded without changing that decision.
+			if _, err := tx.ExecContext(ctx, `INSERT INTO payment_reconciliations
+				(reconciliation_id, order_id, event_id, payment_vendor_tx_id, reason, status, created_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (event_id) DO NOTHING`,
+				uuid.NewString(), ev.OrderID, ev.EventID, ev.PaymentVendorTxID, reason,
+				reconciliationStatusPending, nowStr, nowStr); err != nil {
+				return fmt.Errorf("record payment reconciliation: %w", err)
 			}
-			changed, err := res.RowsAffected()
-			if err != nil {
-				return fmt.Errorf("read order state update: %w", err)
+		} else {
+			// Only the first payment decision records the inventory task. A confirmed
+			// payment can also arrive while setup is still pending; that must commit
+			// the reserved holds. Late events never change an existing decision.
+			fromState := StatePendingPayment
+			if orderState == StateOrderCreationPending && ev.Outcome == OutcomePaid {
+				fromState = StateOrderCreationPending
 			}
-			if changed > 0 {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO order_inventory_tasks
-					(order_id, action, status, created_at)
-					VALUES (?, ?, ?, ?)
-					ON CONFLICT (order_id) DO NOTHING`,
-					ev.OrderID, action, taskStatusPending, nowStr); err != nil {
-					return fmt.Errorf("insert inventory task: %w", err)
+			if orderState == fromState {
+				res, err := tx.ExecContext(ctx, `UPDATE orders
+					SET order_state = ?, payment_vendor_tx_id = ?, updated_at = ?
+					WHERE order_id = ? AND order_state = ?`,
+					nextState, ev.PaymentVendorTxID, nowStr, ev.OrderID, fromState)
+				if err != nil {
+					return fmt.Errorf("update order state for payment: %w", err)
+				}
+				changed, err := res.RowsAffected()
+				if err != nil {
+					return fmt.Errorf("read order state update: %w", err)
+				}
+				if changed > 0 {
+					if _, err := tx.ExecContext(ctx, `INSERT INTO order_inventory_tasks
+						(order_id, action, status, created_at)
+						VALUES (?, ?, ?, ?)
+						ON CONFLICT (order_id) DO NOTHING`,
+						ev.OrderID, action, taskStatusPending, nowStr); err != nil {
+						return fmt.Errorf("insert inventory task: %w", err)
+					}
 				}
 			}
 		}

@@ -37,6 +37,36 @@ type OutboxEvent struct {
 	CreatedAt time.Time
 }
 
+// Bucket is one independently reservable share of a flash-sale inventory item.
+type Bucket struct {
+	InventoryID string
+	BucketID    int64
+	ShardID     string
+	Available   int64
+	StockTotal  int64
+	Paused      bool
+	Version     int64
+	UpdatedAt   time.Time
+}
+
+// BucketReserveRequest reserves one order's quantity from a chosen bucket.
+type BucketReserveRequest struct {
+	SetupDeadline  time.Time
+	OrderID        string
+	IdempotencyKey string
+	InventoryID    string
+	BucketID       int64
+	AttemptVersion int64
+	Quantity       int64
+}
+
+// SoldOutStatus tells a new checkout whether a flash-sale item is sold out or
+// whether its stock state is still being refreshed.
+type SoldOutStatus struct {
+	SoldOut   bool
+	Retryable bool
+}
+
 type orderRequested struct {
 	RequestedAt    time.Time `json:"requested_at"`
 	EventID        string    `json:"event_id"`

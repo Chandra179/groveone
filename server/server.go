@@ -58,11 +58,17 @@ func runHTTPServer() error {
 	}
 	defer func() { _ = log.Sync() }()
 
-	db, err := store.NewSQLite(context.Background(), cfg.SQLite.DSN)
+	inventoryDB, err := store.NewSQLite(context.Background(), cfg.SQLite.DSN)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = db.Close() }()
+	defer func() { _ = inventoryDB.Close() }()
+
+	orderDB, err := store.NewSQLite(context.Background(), cfg.SQLite.OrderDSN)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = orderDB.Close() }()
 
 	badgerDB, err := store.NewBadger(cfg.Badger.Dir)
 	if err != nil {
@@ -72,16 +78,16 @@ func runHTTPServer() error {
 
 	exampleDeps := example.NewDependencies(&example.DependenciesConfig{
 		Logger: log,
-		DB:     db,
+		DB:     inventoryDB,
 	})
-	inventoryDeps := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
+	inventoryDeps := inventory.NewDependencies(&inventory.DependenciesConfig{DB: inventoryDB})
 	orderDeps := order.NewDependencies(&order.DependenciesConfig{
-		DB:            db,
+		DB:            orderDB,
 		Inventory:     inventoryDeps,
 		WebhookSecret: os.Getenv("PAYMENT_WEBHOOK_SECRET"),
 	})
 	checkoutDeps := checkout.NewDependencies(&checkout.DependenciesConfig{
-		DB:        db,
+		DB:        inventoryDB,
 		Inventory: inventoryDeps,
 		Orders:    orderDeps,
 	})
@@ -91,10 +97,11 @@ func runHTTPServer() error {
 		Logger:           log,
 		RequestLog:       middlewareDeps.RequestLog(cfg.Middleware.RequestLog),
 		RequestBodyLimit: middleware.RequestBodyLimit(cfg.HTTP.MaxBodySizeInBytes),
-		Readiness:        readinessHandler(db, badgerDB),
+		Readiness:        readinessHandler(inventoryDB, orderDB, badgerDB),
 		Example:          exampleDeps.HandleExample,
 		CheckoutAuth:     middleware.CheckoutGateway(os.Getenv("CHECKOUT_GATEWAY_TOKEN")),
 		Checkout:         checkoutDeps.HandleStartCheckout,
+		FlashSale:        checkoutDeps.HandleStartFlashSaleCheckout,
 		CheckoutStatus:   checkoutDeps.HandleCheckoutStatus,
 		PaymentWebhook:   orderDeps.HandlePaymentWebhook,
 	}).New()
@@ -110,39 +117,75 @@ func runHTTPServer() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	workersDone := make(chan struct{})
+	workers := &backgroundWorkers{
+		logger:              log,
+		inventory:           inventoryDeps,
+		orders:              orderDeps,
+		reconcileInterval:   seconds(cfg.Reconciliation.IntervalInSec),
+		stuckOrderThreshold: seconds(cfg.Reconciliation.StuckOrderThresholdInSec),
+	}
+	go func() {
+		defer close(workersDone)
+		workers.Run(ctx)
+	}()
+
 	serverErr := make(chan error, 1)
 	go func() {
 		serverErr <- httpServer.ListenAndServe()
 	}()
 
+	var serveErr error
 	select {
 	case err := <-serverErr:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return fmt.Errorf("serve HTTP: %w", err)
+		serveErr = err
+		stop()
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(
-			context.Background(),
-			seconds(cfg.HTTP.ShutdownTimeoutInSec),
-		)
-		defer cancel()
-
-		if err := httpServer.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shutdown HTTP server: %w", err)
-		}
-		return nil
 	}
+
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		seconds(cfg.HTTP.ShutdownTimeoutInSec),
+	)
+	defer cancel()
+	shutdownErr := httpServer.Shutdown(shutdownCtx)
+	var workerShutdownErr error
+	select {
+	case <-workersDone:
+	case <-shutdownCtx.Done():
+		workerShutdownErr = fmt.Errorf("stop background workers: %w", shutdownCtx.Err())
+	}
+	if shutdownErr != nil {
+		return fmt.Errorf("shutdown HTTP server: %w", shutdownErr)
+	}
+	if workerShutdownErr != nil {
+		return workerShutdownErr
+	}
+	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+		return fmt.Errorf("serve HTTP: %w", serveErr)
+	}
+	return nil
 }
 
 type readinessStore interface {
 	IsClosed() bool
 }
 
-func readinessHandler(db *sql.DB, badgerDB readinessStore) gin.HandlerFunc {
+// readinessHandler reports whether this instance can serve checkout. The Order
+// Database is not required to accept a checkout: the Inventory Database and its
+// outbox are enough. While the Order Database is unavailable the instance
+// reports degraded instead of removing itself from service.
+func readinessHandler(inventoryDB, orderDB *sql.DB, badgerDB readinessStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if err := db.PingContext(c.Request.Context()); err != nil || badgerDB.IsClosed() {
+		if inventoryDB.PingContext(c.Request.Context()) != nil || badgerDB.IsClosed() {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready"})
+			return
+		}
+		if orderDB.PingContext(c.Request.Context()) != nil {
+			c.JSON(http.StatusOK, gin.H{
+				"status":         "degraded",
+				"order_database": "unavailable",
+			})
 			return
 		}
 

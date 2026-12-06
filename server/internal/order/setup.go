@@ -162,8 +162,11 @@ func (d *dependencies) ExpireSetup(ctx context.Context, orderID string, now time
 			Outcome:           OutcomePaid,
 			OccurredAt:        occurred,
 		})
-	case OutcomeFailed, OutcomePending, "":
-		// No paid session exists: release stock and mark order expired if present.
+	case OutcomePending:
+		// Payment may still complete, so retain the hold and check again later.
+		return nil
+	case OutcomeFailed:
+		// The provider confirmed the session ended unpaid; release the hold.
 		if relErr := d.inventory.Release(ctx, orderID); relErr != nil {
 			return relErr
 		}
@@ -172,6 +175,8 @@ func (d *dependencies) ExpireSetup(ctx context.Context, orderID string, now time
 			return nil
 		}
 		return err
+	case "":
+		return errors.New("payment provider returned an unknown status during setup expiry")
 	default:
 		return fmt.Errorf("unexpected payment status outcome %q during setup expiry", status.Outcome)
 	}

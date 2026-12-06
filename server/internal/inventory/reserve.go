@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -65,8 +66,21 @@ func createOrReplayReservation(ctx context.Context, tx *sql.Tx, reservation Rese
 		return existing, nil
 	}
 	for _, item := range items {
+		var paused int
+		err := tx.QueryRowContext(ctx, `SELECT reservations_paused FROM inventory_stock WHERE sku = ?`,
+			item.SKU).Scan(&paused)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Reservation{}, fmt.Errorf("%w for SKU %q", ErrInsufficientStock, item.SKU)
+		}
+		if err != nil {
+			return Reservation{}, fmt.Errorf("read stock pause state for SKU %q: %w", item.SKU, err)
+		}
+		if paused != 0 {
+			return Reservation{}, fmt.Errorf("%w: SKU %q", ErrReservationsPaused, item.SKU)
+		}
+
 		result, err := tx.ExecContext(ctx, `UPDATE inventory_stock SET available = available - ?
-			WHERE sku = ? AND available >= ?`, item.Quantity, item.SKU, item.Quantity)
+			WHERE sku = ? AND available >= ? AND reservations_paused = 0`, item.Quantity, item.SKU, item.Quantity)
 		if err != nil {
 			return Reservation{}, fmt.Errorf("reserve SKU %q: %w", item.SKU, err)
 		}

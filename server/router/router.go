@@ -59,6 +59,9 @@ func (d *dependencies) New() *gin.Engine {
 		r.POST("/v1/cart/checkout", d.checkoutAuth, d.checkout)
 		r.GET(checkout.OrderStatusPathPrefix+":order_id", d.checkoutAuth, d.checkoutStatus)
 	}
+	if d.checkoutAuth != nil && d.flashSale != nil {
+		r.POST("/v1/flash-sale/checkout", d.checkoutAuth, d.flashSale)
+	}
 	if d.paymentWebhook != nil {
 		r.POST("/v1/payment/webhook", d.paymentWebhook)
 	}

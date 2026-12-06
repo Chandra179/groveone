@@ -33,3 +33,15 @@ const (
 )
 
 const defaultPaymentWindow = 10 * time.Minute
+
+const (
+	reconciliationReasonAfterRelease = "payment_after_release"
+	reconciliationReasonDuplicate    = "duplicate_payment"
+
+	reconciliationStatusPending        = "pending"
+	reconciliationStatusCompleted      = "completed"
+	reconciliationStatusFailed         = "failed"
+	reconciliationStatusReviewRequired = "review_required"
+
+	maxRefundAttempts = 5
+)

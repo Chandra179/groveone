@@ -19,6 +19,11 @@ middleware:
 
 sqlite:
   dsn: "groveone.db"
+  order_dsn: "groveone-orders.db"
 
 badger:
   dir: "groveone"
+
+reconciliation:
+  interval_in_second: 30
+  stuck_order_threshold_in_second: 120

@@ -52,3 +52,19 @@ type PaymentWebhookEvent struct {
 	Outcome           string    `json:"outcome"`
 	OccurredAt        time.Time `json:"occurred_at"`
 }
+
+// PaymentReconciliation is a payment that arrived after the order decision was
+// already recorded, or a second distinct payment for one order. The decision is
+// never reversed; the payment is refunded instead.
+type PaymentReconciliation struct {
+	ReconciliationID  string
+	OrderID           string
+	EventID           string
+	PaymentVendorTxID string
+	Reason            string
+	Status            string
+	Attempts          int
+	LastError         string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}

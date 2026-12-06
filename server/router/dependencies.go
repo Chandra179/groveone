@@ -13,6 +13,7 @@ type dependencies struct {
 	example          gin.HandlerFunc
 	checkoutAuth     gin.HandlerFunc
 	checkout         gin.HandlerFunc
+	flashSale        gin.HandlerFunc
 	checkoutStatus   gin.HandlerFunc
 	paymentWebhook   gin.HandlerFunc
 }
@@ -25,6 +26,7 @@ type DependenciesConfig struct {
 	Example          gin.HandlerFunc
 	CheckoutAuth     gin.HandlerFunc
 	Checkout         gin.HandlerFunc
+	FlashSale        gin.HandlerFunc
 	CheckoutStatus   gin.HandlerFunc
 	PaymentWebhook   gin.HandlerFunc
 }
@@ -38,6 +40,7 @@ func NewDependencies(deps *DependenciesConfig) *dependencies {
 		example:          deps.Example,
 		checkoutAuth:     deps.CheckoutAuth,
 		checkout:         deps.Checkout,
+		flashSale:        deps.FlashSale,
 		checkoutStatus:   deps.CheckoutStatus,
 		paymentWebhook:   deps.PaymentWebhook,
 	}

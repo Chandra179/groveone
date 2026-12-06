@@ -55,3 +55,7 @@ func (defaultPaymentProvider) CreateSession(_ context.Context, orderID string, _
 func (defaultPaymentProvider) GetSessionStatus(_ context.Context, _ string, _ string) (PaymentStatus, error) {
 	return PaymentStatus{Outcome: OutcomePending}, nil
 }
+
+func (defaultPaymentProvider) RefundPayment(_ context.Context, _ string, _ string) error {
+	return nil
+}

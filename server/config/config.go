@@ -9,11 +9,17 @@ import (
 )
 
 type Config struct {
-	Logger     LoggerConfig     `yaml:"logger"`
-	SQLite     SQLiteConfig     `yaml:"sqlite"`
-	Badger     BadgerConfig     `yaml:"badger"`
-	Middleware MiddlewareConfig `yaml:"middleware"`
-	HTTP       HTTPConfig       `yaml:"http"`
+	Logger         LoggerConfig         `yaml:"logger"`
+	SQLite         SQLiteConfig         `yaml:"sqlite"`
+	Badger         BadgerConfig         `yaml:"badger"`
+	Middleware     MiddlewareConfig     `yaml:"middleware"`
+	HTTP           HTTPConfig           `yaml:"http"`
+	Reconciliation ReconciliationConfig `yaml:"reconciliation"`
+}
+
+type ReconciliationConfig struct {
+	IntervalInSec            int `yaml:"interval_in_second"`
+	StuckOrderThresholdInSec int `yaml:"stuck_order_threshold_in_second"`
 }
 
 type HTTPConfig struct {
@@ -42,7 +48,11 @@ type LoggerConfig struct {
 }
 
 type SQLiteConfig struct {
+	// DSN is the Inventory Database (inventory, checkout, and outbox state).
 	DSN string `yaml:"dsn"`
+	// OrderDSN is the Order Database. It is kept separate so checkout can
+	// continue while the Order Database is unavailable.
+	OrderDSN string `yaml:"order_dsn"`
 }
 
 type BadgerConfig struct {
@@ -65,6 +75,9 @@ func Load(path string) (*Config, error) {
 
 	if dsn, ok := os.LookupEnv("SQLITE_DSN"); ok {
 		cfg.SQLite.DSN = dsn
+	}
+	if dsn, ok := os.LookupEnv("ORDER_SQLITE_DSN"); ok {
+		cfg.SQLite.OrderDSN = dsn
 	}
 	if dir, ok := os.LookupEnv("BADGER_DIR"); ok {
 		cfg.Badger.Dir = dir
@@ -118,6 +131,9 @@ func (c Config) Validate() error {
 
 	if strings.TrimSpace(c.SQLite.DSN) == "" {
 		problems = append(problems, "sqlite.dsn is required")
+	}
+	if strings.TrimSpace(c.SQLite.OrderDSN) == "" {
+		problems = append(problems, "sqlite.order_dsn is required")
 	}
 	if strings.TrimSpace(c.Badger.Dir) == "" {
 		problems = append(problems, "badger.dir is required")

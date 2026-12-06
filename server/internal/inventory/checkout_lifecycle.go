@@ -42,8 +42,11 @@ func (d *dependencies) MarkPendingPayment(ctx context.Context, input MarkPending
 			return loadErr
 		case checkoutPending:
 			var nonReserved int64
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM inventory_holds
-				WHERE order_id = ? AND state != ?`, input.OrderID, holdReserved).Scan(&nonReserved); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
+				SELECT order_id, state FROM inventory_holds WHERE order_id = ?
+				UNION ALL
+				SELECT order_id, state FROM bucket_holds WHERE order_id = ?
+			) WHERE state != ?`, input.OrderID, input.OrderID, holdReserved).Scan(&nonReserved); err != nil {
 				return fmt.Errorf("check reserved holds: %w", err)
 			}
 			if nonReserved > 0 {

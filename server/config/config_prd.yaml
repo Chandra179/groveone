@@ -19,6 +19,11 @@ middleware:
 
 sqlite:
   dsn: ""
+  order_dsn: ""
 
 badger:
   dir: ""
+
+reconciliation:
+  interval_in_second: 30
+  stuck_order_threshold_in_second: 120

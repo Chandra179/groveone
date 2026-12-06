@@ -21,6 +21,7 @@ COPY --from=build --chown=lux:lux /src/server/config /app/server/config
 
 ENV APP_ENVIRONMENT=prd \
     SQLITE_DSN=/data/lux.db \
+    ORDER_SQLITE_DSN=/data/lux-orders.db \
     BADGER_DIR=/data/lux
 
 EXPOSE 8080

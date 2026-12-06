@@ -1,5 +1,7 @@
 package inventory
 
+import "time"
+
 type holdState string
 
 const (
@@ -18,4 +20,15 @@ const (
 	eventOrderRequested     = "OrderRequested"
 	eventInventoryCommitted = "InventoryCommitted"
 	eventInventoryReleased  = "InventoryReleased"
+)
+
+const (
+	attemptReserved = "reserved"
+	attemptRejected = "rejected"
+)
+
+const (
+	soldOutReportWindow = 2 * time.Second
+	soldOutFlagDuration = 2 * time.Second
+	soldOutRefreshLease = time.Second
 )
