@@ -1,12 +1,9 @@
 package server
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -17,6 +14,7 @@ import (
 	"groveone/server/internal/checkout"
 	"groveone/server/internal/inventory"
 	"groveone/server/internal/order"
+	"groveone/server/internal/testpg"
 	"groveone/server/middleware"
 	"groveone/server/router"
 	"groveone/server/store"
@@ -24,44 +22,18 @@ import (
 
 const resilienceGatewayToken = "resilience-test-token"
 
-func applyMigrations(t *testing.T, db *sql.DB, names ...string) {
-	t.Helper()
-	for _, name := range names {
-		migration, err := os.ReadFile(filepath.Join("store", "migrations", name))
-		require.NoError(t, err)
-		up, _, found := strings.Cut(string(migration), "-- +goose Down")
-		require.True(t, found)
-		_, err = db.ExecContext(t.Context(), up)
-		require.NoError(t, err)
-	}
-}
-
 // TestCheckoutSurvivesOrderDatabaseOutage proves the design goal: checkout only
 // needs the Inventory Database and its outbox to accept an order. While the
 // Order Database is closed, checkout still returns 202, the hold is durable, and
 // order creation catches up once the Order Database returns.
 func TestCheckoutSurvivesOrderDatabaseOutage(t *testing.T) {
-	dir := t.TempDir()
-	inventoryPath := filepath.Join(dir, "inventory.db")
-	orderPath := filepath.Join(dir, "orders.db")
-
-	inventoryDB, err := store.NewSQLite(t.Context(), inventoryPath)
-	require.NoError(t, err)
-	defer func() { _ = inventoryDB.Close() }()
-	applyMigrations(t, inventoryDB,
-		"sqlite/00002_create_inventory.sql",
-		"sqlite/00003_create_checkout_requests.sql",
-		"sqlite/00004_extend_inventory_checkout_and_outbox.sql",
-		"sqlite/00006_add_stock_invariants.sql",
-		"sqlite/00007_create_flash_sale.sql",
-	)
-	_, err = inventoryDB.ExecContext(t.Context(),
+	inventoryDB := testpg.Open(t, store.InventoryDB).DB
+	_, err := inventoryDB.ExecContext(t.Context(),
 		`INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', 3, 3)`)
 	require.NoError(t, err)
 
-	orderDB, err := store.NewSQLite(t.Context(), orderPath)
-	require.NoError(t, err)
-	applyMigrations(t, orderDB, "orders/00001_create_orders.sql", "orders/00002_create_payment_reconciliations.sql")
+	orderFixture := testpg.Open(t, store.OrdersDB)
+	orderDB := orderFixture.DB
 
 	inventoryDeps := inventory.NewDependencies(&inventory.DependenciesConfig{DB: inventoryDB})
 	orderDeps := order.NewDependencies(&order.DependenciesConfig{
@@ -122,7 +94,7 @@ func TestCheckoutSurvivesOrderDatabaseOutage(t *testing.T) {
 		statusResponse.Body.String())
 
 	// Restore the Order Database and prove the outbox catches up.
-	restoredOrderDB, err := store.NewSQLite(t.Context(), orderPath)
+	restoredOrderDB, err := store.NewPostgres(t.Context(), orderFixture.DSN)
 	require.NoError(t, err)
 	defer func() { _ = restoredOrderDB.Close() }()
 

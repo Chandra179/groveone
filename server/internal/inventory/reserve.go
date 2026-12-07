@@ -45,7 +45,7 @@ func (d *dependencies) Reserve(ctx context.Context, input ReserveRequest) (Reser
 func createOrReplayReservation(ctx context.Context, tx *sql.Tx, reservation Reservation, key string) (Reservation, error) {
 	items := reservation.Items
 	inserted, err := tx.ExecContext(ctx, `INSERT INTO inventory_checkouts
-		(order_id, idempotency_key, setup_deadline, checkout_state) VALUES (?, ?, ?, ?)
+		(order_id, idempotency_key, setup_deadline, checkout_state) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (order_id) DO NOTHING`,
 		reservation.OrderID, key, reservation.SetupDeadline.Format(time.RFC3339Nano), reservation.CheckoutState)
 	if err != nil {
@@ -67,7 +67,7 @@ func createOrReplayReservation(ctx context.Context, tx *sql.Tx, reservation Rese
 	}
 	for _, item := range items {
 		var paused int
-		err := tx.QueryRowContext(ctx, `SELECT reservations_paused FROM inventory_stock WHERE sku = ?`,
+		err := tx.QueryRowContext(ctx, `SELECT reservations_paused FROM inventory_stock WHERE sku = $1`,
 			item.SKU).Scan(&paused)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Reservation{}, fmt.Errorf("%w for SKU %q", ErrInsufficientStock, item.SKU)
@@ -79,8 +79,8 @@ func createOrReplayReservation(ctx context.Context, tx *sql.Tx, reservation Rese
 			return Reservation{}, fmt.Errorf("%w: SKU %q", ErrReservationsPaused, item.SKU)
 		}
 
-		result, err := tx.ExecContext(ctx, `UPDATE inventory_stock SET available = available - ?
-			WHERE sku = ? AND available >= ? AND reservations_paused = 0`, item.Quantity, item.SKU, item.Quantity)
+		result, err := tx.ExecContext(ctx, `UPDATE inventory_stock SET available = available - $1
+			WHERE sku = $2 AND available >= $3 AND reservations_paused = 0`, item.Quantity, item.SKU, item.Quantity)
 		if err != nil {
 			return Reservation{}, fmt.Errorf("reserve SKU %q: %w", item.SKU, err)
 		}
@@ -92,7 +92,7 @@ func createOrReplayReservation(ctx context.Context, tx *sql.Tx, reservation Rese
 			return Reservation{}, fmt.Errorf("%w for SKU %q", ErrInsufficientStock, item.SKU)
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO inventory_holds (order_id, sku, quantity, state)
-			VALUES (?, ?, ?, ?)`, reservation.OrderID, item.SKU, item.Quantity, holdReserved)
+			VALUES ($1, $2, $3, $4)`, reservation.OrderID, item.SKU, item.Quantity, holdReserved)
 		if err != nil {
 			return Reservation{}, fmt.Errorf("insert hold for SKU %q: %w", item.SKU, err)
 		}

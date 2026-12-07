@@ -22,15 +22,15 @@ func (d *dependencies) ListPendingOutboxEvents(ctx context.Context, eventType st
 	if eventType != "" {
 		rows, err = d.db.QueryContext(ctx, `SELECT event_id, order_id, event_type, payload, created_at
 			FROM inventory_outbox
-			WHERE dispatched_at IS NULL AND event_type = ?
-			ORDER BY created_at ASC
-			LIMIT ?`, eventType, limit)
+			WHERE dispatched_at IS NULL AND event_type = $1
+			ORDER BY created_at::timestamptz ASC
+			LIMIT $2`, eventType, limit)
 	} else {
 		rows, err = d.db.QueryContext(ctx, `SELECT event_id, order_id, event_type, payload, created_at
 			FROM inventory_outbox
 			WHERE dispatched_at IS NULL
-			ORDER BY created_at ASC
-			LIMIT ?`, limit)
+			ORDER BY created_at::timestamptz ASC
+			LIMIT $1`, limit)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list outbox events: %w", err)
@@ -63,9 +63,9 @@ func (d *dependencies) ListPendingOutboxEvents(ctx context.Context, eventType st
 // MarkOutboxDispatched marks an outbox event as dispatched idempotently.
 func (d *dependencies) MarkOutboxDispatched(ctx context.Context, eventID string) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	return store.RetrySQLiteBusy(ctx, func() error {
-		_, err := d.db.ExecContext(ctx, `UPDATE inventory_outbox SET dispatched_at = ?
-			WHERE event_id = ? AND dispatched_at IS NULL`, now, eventID)
+	return store.RetryPostgresTransaction(ctx, func() error {
+		_, err := d.db.ExecContext(ctx, `UPDATE inventory_outbox SET dispatched_at = $1
+			WHERE event_id = $2 AND dispatched_at IS NULL`, now, eventID)
 		if err != nil {
 			return fmt.Errorf("mark outbox dispatched: %w", err)
 		}

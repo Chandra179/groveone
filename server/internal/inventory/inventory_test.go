@@ -3,33 +3,20 @@ package inventory_test
 import (
 	"database/sql"
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"groveone/server/internal/inventory"
+	"groveone/server/internal/testpg"
 	"groveone/server/store"
 )
 
 func inventoryDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := store.NewSQLite(t.Context(), filepath.Join(t.TempDir(), "inventory.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-
-	for _, name := range []string{"00002_create_inventory.sql", "00003_create_checkout_requests.sql", "00004_extend_inventory_checkout_and_outbox.sql", "00006_add_stock_invariants.sql", "00007_create_flash_sale.sql"} {
-		migration, readErr := os.ReadFile(filepath.Join("../../store/migrations/sqlite", name))
-		require.NoError(t, readErr)
-		up, _, found := strings.Cut(string(migration), "-- +goose Down")
-		require.True(t, found)
-		_, err = db.ExecContext(t.Context(), up)
-		require.NoError(t, err)
-	}
-	_, err = db.ExecContext(t.Context(), `INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', 3, 3), ('pear', 1, 1)`)
+	db := testpg.Open(t, store.InventoryDB).DB
+	_, err := db.ExecContext(t.Context(), `INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', 3, 3), ('pear', 1, 1)`)
 	require.NoError(t, err)
 	return db
 }
@@ -44,7 +31,7 @@ func request(orderID string, items ...inventory.Item) inventory.ReserveRequest {
 func requireEventCount(t *testing.T, db *sql.DB, orderID, kind string, want int) {
 	t.Helper()
 	var count int
-	err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM inventory_outbox WHERE order_id = ? AND event_type = ?`, orderID, kind).Scan(&count)
+	err := db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM inventory_outbox WHERE order_id = $1 AND event_type = $2`, orderID, kind).Scan(&count)
 	require.NoError(t, err)
 	require.Equal(t, want, count)
 }
@@ -63,7 +50,7 @@ func TestReserveRecordsCheckoutAndEvent(t *testing.T) {
 
 	var payload []byte
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT payload FROM inventory_outbox
-		WHERE order_id = ? AND event_type = 'OrderRequested'`, input.OrderID).Scan(&payload))
+		WHERE order_id = $1 AND event_type = 'OrderRequested'`, input.OrderID).Scan(&payload))
 	var event struct {
 		RequestedAt    time.Time        `json:"requested_at"`
 		EventID        string           `json:"event_id"`
@@ -129,7 +116,7 @@ func TestConcurrentReservationsCannotOversell(t *testing.T) {
 	defer func() { require.NoError(t, conn.Close()) }()
 
 	// Hold a writer lock on a third connection so the requests can overlap
-	// even on SQLite builds that default to a zero busy timeout.
+	// on the same stock row before either one can complete.
 	lock, err := conn.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer func() { _ = lock.Rollback() }()
@@ -203,25 +190,27 @@ func TestOutboxFailureRollsBackStockAndHolds(t *testing.T) {
 	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
 	input := request("order-1", inventory.Item{SKU: "pear", Quantity: 1})
 
-	_, err := db.ExecContext(t.Context(), `CREATE TRIGGER reject_inventory_events BEFORE INSERT ON inventory_outbox
-		BEGIN SELECT RAISE(ABORT, 'outbox write failed'); END`)
+	_, err := db.ExecContext(t.Context(), `CREATE FUNCTION reject_inventory_event() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'outbox write failed'; END; $$;
+        CREATE TRIGGER reject_inventory_events BEFORE INSERT ON inventory_outbox
+        FOR EACH ROW EXECUTE FUNCTION reject_inventory_event()`)
 	require.NoError(t, err)
 	_, err = service.Reserve(t.Context(), input)
 	require.ErrorContains(t, err, "outbox write failed")
 	require.ErrorIs(t, service.Commit(t.Context(), input.OrderID), inventory.ErrReservationNotFound)
 
-	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_inventory_events")
+	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_inventory_events ON inventory_outbox")
 	require.NoError(t, err)
 	_, err = service.Reserve(t.Context(), input)
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), `CREATE TRIGGER reject_inventory_events BEFORE INSERT ON inventory_outbox
-		WHEN NEW.event_type = 'InventoryReleased' BEGIN SELECT RAISE(ABORT, 'outbox write failed'); END`)
+		FOR EACH ROW WHEN (NEW.event_type = 'InventoryReleased') EXECUTE FUNCTION reject_inventory_event()`)
 	require.NoError(t, err)
 	require.ErrorContains(t, service.Release(t.Context(), input.OrderID), "outbox write failed")
 	_, err = service.Reserve(t.Context(), request("order-2", input.Items...))
 	require.ErrorIs(t, err, inventory.ErrInsufficientStock)
 
-	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_inventory_events")
+	_, err = db.ExecContext(t.Context(), "DROP TRIGGER reject_inventory_events ON inventory_outbox")
 	require.NoError(t, err)
 	require.NoError(t, service.Release(t.Context(), input.OrderID))
 	requireEventCount(t, db, input.OrderID, "InventoryReleased", 1)

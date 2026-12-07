@@ -29,7 +29,7 @@ func (d *dependencies) Release(ctx context.Context, orderID string) error {
 func (d *dependencies) settleOrderHolds(ctx context.Context, orderID string, state holdState, eventType string) error {
 	return d.runWriteTransactionWithRetry(ctx, func(tx *sql.Tx) error {
 		var bucketHolds int64
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bucket_holds WHERE order_id = ?`,
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM bucket_holds WHERE order_id = $1`,
 			orderID).Scan(&bucketHolds); err != nil {
 			return fmt.Errorf("count bucket holds: %w", err)
 		}
@@ -37,8 +37,8 @@ func (d *dependencies) settleOrderHolds(ctx context.Context, orderID string, sta
 			return settleBucketHolds(ctx, tx, orderID, state, eventType)
 		}
 
-		result, err := tx.ExecContext(ctx, `UPDATE inventory_holds SET state = ?
-			WHERE order_id = ? AND state = ?`, state, orderID, holdReserved)
+		result, err := tx.ExecContext(ctx, `UPDATE inventory_holds SET state = $1
+			WHERE order_id = $2 AND state = $3`, state, orderID, holdReserved)
 		if err != nil {
 			return fmt.Errorf("transition holds: %w", err)
 		}
@@ -48,8 +48,8 @@ func (d *dependencies) settleOrderHolds(ctx context.Context, orderID string, sta
 		}
 
 		var total, settled int64
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(CASE WHEN state = ? THEN 1 END)
-			FROM inventory_holds WHERE order_id = ?`, state, orderID).Scan(&total, &settled)
+		err = tx.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(CASE WHEN state = $1 THEN 1 END)
+			FROM inventory_holds WHERE order_id = $2`, state, orderID).Scan(&total, &settled)
 		if err != nil {
 			return fmt.Errorf("read hold states: %w", err)
 		}
@@ -64,7 +64,7 @@ func (d *dependencies) settleOrderHolds(ctx context.Context, orderID string, sta
 
 		if state == holdReleased {
 			result, err := tx.ExecContext(ctx, `UPDATE inventory_stock SET available = available + hold.quantity
-				FROM inventory_holds AS hold WHERE hold.order_id = ? AND hold.sku = inventory_stock.sku`, orderID)
+				FROM inventory_holds AS hold WHERE hold.order_id = $1 AND hold.sku = inventory_stock.sku`, orderID)
 			if err != nil {
 				return fmt.Errorf("restore stock: %w", err)
 			}
@@ -86,7 +86,7 @@ func (d *dependencies) settleOrderHolds(ctx context.Context, orderID string, sta
 
 func settleBucketHolds(ctx context.Context, tx *sql.Tx, orderID string, state holdState, eventType string) error {
 	rows, err := tx.QueryContext(ctx, `SELECT inventory_id, bucket_id, quantity, state
-		FROM bucket_holds WHERE order_id = ? ORDER BY inventory_id, bucket_id`, orderID)
+		FROM bucket_holds WHERE order_id = $1 ORDER BY inventory_id, bucket_id`, orderID)
 	if err != nil {
 		return fmt.Errorf("read bucket holds: %w", err)
 	}
@@ -134,8 +134,8 @@ func settleBucketHolds(ctx context.Context, tx *sql.Tx, orderID string, state ho
 		return ErrSettlementConflict
 	}
 
-	result, err := tx.ExecContext(ctx, `UPDATE bucket_holds SET state = ?
-		WHERE order_id = ? AND state = ?`, state, orderID, holdReserved)
+	result, err := tx.ExecContext(ctx, `UPDATE bucket_holds SET state = $1
+		WHERE order_id = $2 AND state = $3`, state, orderID, holdReserved)
 	if err != nil {
 		return fmt.Errorf("transition bucket holds: %w", err)
 	}
@@ -151,12 +151,12 @@ func settleBucketHolds(ctx context.Context, tx *sql.Tx, orderID string, state ho
 		now := time.Now().UTC().Format(time.RFC3339Nano)
 		for _, hold := range holds {
 			if _, err := tx.ExecContext(ctx, `UPDATE inventory_buckets
-				SET available = available + ?, version = version + 1, updated_at = ?
-				WHERE inventory_id = ? AND bucket_id = ?`,
+				SET available = available + $1, version = version + 1, updated_at = $2
+				WHERE inventory_id = $3 AND bucket_id = $4`,
 				hold.quantity, now, hold.inventoryID, hold.bucketID); err != nil {
 				return fmt.Errorf("restore bucket stock: %w", err)
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = ?`,
+			if _, err := tx.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = $1`,
 				hold.inventoryID); err != nil {
 				return fmt.Errorf("clear sold-out flag after release: %w", err)
 			}

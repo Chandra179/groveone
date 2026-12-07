@@ -58,15 +58,15 @@ func runHTTPServer() error {
 	}
 	defer func() { _ = log.Sync() }()
 
-	inventoryDB, err := store.NewSQLite(context.Background(), cfg.SQLite.DSN)
+	inventoryDB, err := store.NewPostgres(context.Background(), cfg.Postgres.DSN)
 	if err != nil {
-		return err
+		return fmt.Errorf("open Inventory database: %w", err)
 	}
 	defer func() { _ = inventoryDB.Close() }()
 
-	orderDB, err := store.NewSQLite(context.Background(), cfg.SQLite.OrderDSN)
+	orderDB, err := store.NewPostgres(context.Background(), cfg.Postgres.OrderDSN)
 	if err != nil {
-		return err
+		return fmt.Errorf("open Orders database: %w", err)
 	}
 	defer func() { _ = orderDB.Close() }()
 

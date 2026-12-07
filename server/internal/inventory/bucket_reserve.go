@@ -32,9 +32,10 @@ func (d *dependencies) ReserveBucket(ctx context.Context, input BucketReserveReq
 		rejection error
 	)
 	err := d.runWriteTransactionWithRetry(ctx, func(tx *sql.Tx) error {
+		result, rejection = Reservation{}, nil
 		var outcome string
 		lookupErr := tx.QueryRowContext(ctx, `SELECT outcome FROM inventory_attempts
-			WHERE order_id = ? AND bucket_id = ?`, input.OrderID, input.BucketID).Scan(&outcome)
+			WHERE order_id = $1 AND bucket_id = $2`, input.OrderID, input.BucketID).Scan(&outcome)
 		switch {
 		case lookupErr == nil:
 			if outcome == attemptRejected {
@@ -51,8 +52,8 @@ func (d *dependencies) ReserveBucket(ctx context.Context, input BucketReserveReq
 		now := time.Now().UTC()
 		nowStr := now.Format(time.RFC3339Nano)
 		update, err := tx.ExecContext(ctx, `UPDATE inventory_buckets
-			SET available = available - ?, version = version + 1, updated_at = ?
-			WHERE inventory_id = ? AND bucket_id = ? AND available >= ? AND reservations_paused = 0`,
+			SET available = available - $1, version = version + 1, updated_at = $2
+			WHERE inventory_id = $3 AND bucket_id = $4 AND available >= $5 AND reservations_paused = 0`,
 			input.Quantity, nowStr, input.InventoryID, input.BucketID, input.Quantity)
 		if err != nil {
 			return fmt.Errorf("reserve inventory %q bucket %d: %w", input.InventoryID, input.BucketID, err)
@@ -71,14 +72,14 @@ func (d *dependencies) ReserveBucket(ctx context.Context, input BucketReserveReq
 
 		_, err = tx.ExecContext(ctx, `INSERT INTO inventory_checkouts
 			(order_id, idempotency_key, setup_deadline, checkout_state, inventory_id, bucket_id, attempt_version)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			input.OrderID, input.IdempotencyKey, deadline.Format(time.RFC3339Nano), checkoutPending,
 			input.InventoryID, input.BucketID, input.AttemptVersion)
 		if err != nil {
 			return fmt.Errorf("insert bucket checkout: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO bucket_holds
-			(order_id, inventory_id, bucket_id, quantity, state) VALUES (?, ?, ?, ?, ?)`,
+			(order_id, inventory_id, bucket_id, quantity, state) VALUES ($1, $2, $3, $4, $5)`,
 			input.OrderID, input.InventoryID, input.BucketID, input.Quantity, holdReserved)
 		if err != nil {
 			return fmt.Errorf("insert bucket hold: %w", err)
@@ -109,7 +110,7 @@ func (d *dependencies) ReserveBucket(ctx context.Context, input BucketReserveReq
 func insertAttempt(ctx context.Context, tx *sql.Tx, input BucketReserveRequest, outcome string, now time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO inventory_attempts
 		(order_id, inventory_id, bucket_id, attempt_version, quantity, outcome, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (order_id, bucket_id) DO NOTHING`,
 		input.OrderID, input.InventoryID, input.BucketID, input.AttemptVersion, input.Quantity,
 		outcome, now.Format(time.RFC3339Nano))
@@ -131,7 +132,7 @@ func (d *dependencies) ProvisionBuckets(ctx context.Context, inventoryID string,
 		for i := 0; i < shardCount; i++ {
 			_, err := tx.ExecContext(ctx, `INSERT INTO inventory_buckets
 				(inventory_id, bucket_id, shard_id, available, stock_total, reservations_paused, version, updated_at)
-				VALUES (?, ?, ?, ?, ?, 0, 1, ?)
+				VALUES ($1, $2, $3, $4, $5, 0, 1, $6)
 				ON CONFLICT (inventory_id, bucket_id) DO UPDATE SET
 					stock_total = excluded.stock_total,
 					available = excluded.available,
@@ -143,7 +144,7 @@ func (d *dependencies) ProvisionBuckets(ctx context.Context, inventoryID string,
 				return fmt.Errorf("provision inventory %q bucket %d: %w", inventoryID, i+1, err)
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = ?`, inventoryID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = $1`, inventoryID); err != nil {
 			return fmt.Errorf("clear sold-out flag for inventory %q: %w", inventoryID, err)
 		}
 		return nil
@@ -154,7 +155,7 @@ func (d *dependencies) ProvisionBuckets(ctx context.Context, inventoryID string,
 func (d *dependencies) ListBuckets(ctx context.Context, inventoryID string) ([]Bucket, error) {
 	rows, err := d.db.QueryContext(ctx, `SELECT inventory_id, bucket_id, shard_id, available, stock_total,
 		reservations_paused, version, updated_at
-		FROM inventory_buckets WHERE inventory_id = ? ORDER BY bucket_id`, inventoryID)
+		FROM inventory_buckets WHERE inventory_id = $1 ORDER BY bucket_id`, inventoryID)
 	if err != nil {
 		return nil, fmt.Errorf("list inventory buckets: %w", err)
 	}
@@ -196,8 +197,8 @@ func (d *dependencies) SetBucketReservationsPaused(
 	if paused {
 		value = 1
 	}
-	result, err := d.db.ExecContext(ctx, `UPDATE inventory_buckets SET reservations_paused = ?
-		WHERE inventory_id = ? AND bucket_id = ?`, value, inventoryID, bucketID)
+	result, err := d.db.ExecContext(ctx, `UPDATE inventory_buckets SET reservations_paused = $1
+		WHERE inventory_id = $2 AND bucket_id = $3`, value, inventoryID, bucketID)
 	if err != nil {
 		return fmt.Errorf("set reservations paused for inventory %q bucket %d: %w", inventoryID, bucketID, err)
 	}

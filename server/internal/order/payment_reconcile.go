@@ -38,9 +38,9 @@ func (d *dependencies) ProcessPendingPaymentReconciliations(ctx context.Context,
 	rows, err := d.db.QueryContext(ctx, `SELECT reconciliation_id, order_id, event_id,
 		payment_vendor_tx_id, reason, status, attempts, last_error, created_at, updated_at
 		FROM payment_reconciliations
-		WHERE status = ?
-		ORDER BY created_at ASC
-		LIMIT ?`, reconciliationStatusPending, limit)
+		WHERE status = $1
+		ORDER BY created_at::timestamptz ASC
+		LIMIT $2`, reconciliationStatusPending, limit)
 	if err != nil {
 		return 0, fmt.Errorf("list pending payment reconciliations: %w", err)
 	}
@@ -112,10 +112,10 @@ func (d *dependencies) updatePaymentReconciliation(
 	attempts int,
 	lastError, now string,
 ) error {
-	return store.RetrySQLiteBusy(ctx, func() error {
+	return store.RetryPostgresTransaction(ctx, func() error {
 		_, err := d.db.ExecContext(ctx, `UPDATE payment_reconciliations
-			SET status = ?, attempts = ?, last_error = ?, updated_at = ?
-			WHERE reconciliation_id = ? AND status = ?`,
+			SET status = $1, attempts = $2, last_error = $3, updated_at = $4
+			WHERE reconciliation_id = $5 AND status = $6`,
 			status, attempts, lastError, now, reconciliationID, reconciliationStatusPending)
 		if err != nil {
 			return fmt.Errorf("update payment reconciliation: %w", err)

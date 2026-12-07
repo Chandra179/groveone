@@ -15,7 +15,7 @@ func (d *dependencies) CreateExample(ctx context.Context, name string) (*Example
 	ex := &Example{ID: uuid.NewString(), Name: name}
 
 	err := d.db.QueryRowContext(ctx,
-		`INSERT INTO examples (id, name) VALUES (?, ?) RETURNING id, name, created_at`,
+		`INSERT INTO examples (id, name) VALUES ($1, $2) RETURNING id, name, created_at`,
 		ex.ID, ex.Name,
 	).Scan(&ex.ID, &ex.Name, &ex.CreatedAt)
 	if err != nil {

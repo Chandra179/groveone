@@ -28,7 +28,7 @@ func (d *dependencies) CheckSoldOut(ctx context.Context, inventoryID string, now
 		refreshingRaw sql.NullString
 	)
 	err := d.db.QueryRowContext(ctx, `SELECT version, reported_at, expires_at, refreshing_until
-		FROM sold_out_flags WHERE inventory_id = ?`, inventoryID).
+		FROM sold_out_flags WHERE inventory_id = $1`, inventoryID).
 		Scan(&version, &reportedRaw, &expiresRaw, &refreshingRaw)
 	switch {
 	case err == nil:
@@ -40,12 +40,12 @@ func (d *dependencies) CheckSoldOut(ctx context.Context, inventoryID string, now
 			// A newer report that shows stock clears a stale flag immediately.
 			var newer int
 			if err := d.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM inventory_buckets
-				WHERE inventory_id = ? AND julianday(updated_at) > julianday(?) AND available > 0`,
+				WHERE inventory_id = $1 AND (updated_at)::text::timestamptz > ($2)::text::timestamptz AND available > 0`,
 				inventoryID, reportedRaw).Scan(&newer); err != nil {
 				return SoldOutStatus{}, fmt.Errorf("check newer bucket reports: %w", err)
 			}
 			if newer > 0 {
-				if _, err := d.db.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = ?`,
+				if _, err := d.db.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = $1`,
 					inventoryID); err != nil {
 					return SoldOutStatus{}, fmt.Errorf("clear sold-out flag: %w", err)
 				}
@@ -73,10 +73,10 @@ func (d *dependencies) acquireSoldOutRefresh(ctx context.Context, inventoryID st
 	leaseStr := now.Add(soldOutRefreshLease).Format(time.RFC3339Nano)
 	result, err := d.db.ExecContext(ctx, `INSERT INTO sold_out_flags
 		(inventory_id, version, reported_at, expires_at, refreshing_until)
-		VALUES (?, 0, ?, ?, ?)
+		VALUES ($1, 0, $2, $3, $4)
 		ON CONFLICT (inventory_id) DO UPDATE SET refreshing_until = excluded.refreshing_until
-		WHERE sold_out_flags.expires_at <= ?
-		  AND (sold_out_flags.refreshing_until IS NULL OR sold_out_flags.refreshing_until <= ?)`,
+		WHERE sold_out_flags.expires_at::timestamptz <= ($5)::text::timestamptz
+		  AND (sold_out_flags.refreshing_until IS NULL OR sold_out_flags.refreshing_until::timestamptz <= ($6)::text::timestamptz)`,
 		inventoryID, nowStr, nowStr, leaseStr, nowStr, nowStr)
 	if err != nil {
 		return false, fmt.Errorf("acquire sold-out refresh: %w", err)
@@ -94,7 +94,7 @@ func (d *dependencies) refreshSoldOut(ctx context.Context, inventoryID string, n
 		return SoldOutStatus{}, err
 	}
 	if len(buckets) == 0 {
-		_, _ = d.db.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = ?`, inventoryID)
+		_, _ = d.db.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = $1`, inventoryID)
 		return SoldOutStatus{}, ErrStockNotFound
 	}
 
@@ -114,8 +114,8 @@ func (d *dependencies) refreshSoldOut(ctx context.Context, inventoryID string, n
 		// Stock status is unknown. Release the lease after a short backoff so
 		// one caller can refresh again instead of every request hitting a shard.
 		if _, err := d.db.ExecContext(ctx, `UPDATE sold_out_flags
-			SET expires_at = ?, refreshing_until = ?
-			WHERE inventory_id = ?`, nowStr,
+			SET expires_at = $1, refreshing_until = $2
+			WHERE inventory_id = $3`, nowStr,
 			now.Add(soldOutRefreshLease).Format(time.RFC3339Nano), inventoryID); err != nil {
 			return SoldOutStatus{}, fmt.Errorf("mark sold-out status unknown: %w", err)
 		}
@@ -126,7 +126,7 @@ func (d *dependencies) refreshSoldOut(ctx context.Context, inventoryID string, n
 		expiresStr := now.Add(soldOutFlagDuration).Format(time.RFC3339Nano)
 		if _, err := d.db.ExecContext(ctx, `INSERT INTO sold_out_flags
 			(inventory_id, version, reported_at, expires_at, refreshing_until)
-			VALUES (?, ?, ?, ?, NULL)
+			VALUES ($1, $2, $3, $4, NULL)
 			ON CONFLICT (inventory_id) DO UPDATE SET
 				version = excluded.version,
 				reported_at = excluded.reported_at,
@@ -138,7 +138,7 @@ func (d *dependencies) refreshSoldOut(ctx context.Context, inventoryID string, n
 		return SoldOutStatus{SoldOut: true}, nil
 	}
 
-	if _, err := d.db.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = ?`,
+	if _, err := d.db.ExecContext(ctx, `DELETE FROM sold_out_flags WHERE inventory_id = $1`,
 		inventoryID); err != nil {
 		return SoldOutStatus{}, fmt.Errorf("clear sold-out flag: %w", err)
 	}

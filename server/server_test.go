@@ -4,11 +4,12 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+
+	"groveone/server/internal/testpg"
 )
 
 type readinessStoreStub struct {
@@ -22,17 +23,8 @@ func (s readinessStoreStub) IsClosed() bool {
 func TestReadinessHandler(t *testing.T) {
 	t.Parallel()
 
-	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-
-	orderDB, err := sql.Open("sqlite", ":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = orderDB.Close() }()
+	db := testpg.Open(t).DB
+	orderDB := testpg.Open(t).DB
 
 	tests := []struct {
 		name          string
@@ -77,8 +69,7 @@ func TestReadinessHandler(t *testing.T) {
 
 func openClosedDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "closed.db"))
-	require.NoError(t, err)
+	db := testpg.Open(t).DB
 	require.NoError(t, db.Close())
 	return db
 }

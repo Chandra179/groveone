@@ -1,7 +1,8 @@
 ## Documentation
 
 - [Order and inventory system](./docs/order-inventory-system.md)
-- [Capacity evidence](./docs/capacity-evidence.md)
+- [Neon PostgreSQL setup and cutover](./docs/neon-postgres.md)
+- [Historical capacity evidence](./docs/capacity-evidence.md)
 
 ## Directory structure
 

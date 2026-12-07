@@ -93,8 +93,8 @@ func (d *dependencies) ReconcileStock(ctx context.Context) (StockReconciliation,
 
 func (d *dependencies) stockDiscrepancies(ctx context.Context) ([]StockDiscrepancy, error) {
 	rows, err := d.db.QueryContext(ctx, `SELECT stock.sku, stock.available, stock.stock_total, stock.reservations_paused,
-		COALESCE(SUM(CASE WHEN hold.state = ? THEN hold.quantity ELSE 0 END), 0),
-		COALESCE(SUM(CASE WHEN hold.state = ? THEN hold.quantity ELSE 0 END), 0)
+		COALESCE(SUM(CASE WHEN hold.state = $1 THEN hold.quantity ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN hold.state = $2 THEN hold.quantity ELSE 0 END), 0)
 		FROM inventory_stock AS stock
 		LEFT JOIN inventory_holds AS hold ON hold.sku = stock.sku
 		GROUP BY stock.sku
@@ -136,8 +136,8 @@ func (d *dependencies) stockDiscrepancies(ctx context.Context) ([]StockDiscrepan
 func (d *dependencies) bucketDiscrepancies(ctx context.Context) ([]BucketDiscrepancy, error) {
 	rows, err := d.db.QueryContext(ctx, `SELECT bucket.inventory_id, bucket.bucket_id, bucket.available,
 		bucket.stock_total, bucket.reservations_paused,
-		COALESCE(SUM(CASE WHEN hold.state = ? THEN hold.quantity ELSE 0 END), 0),
-		COALESCE(SUM(CASE WHEN hold.state = ? THEN hold.quantity ELSE 0 END), 0)
+		COALESCE(SUM(CASE WHEN hold.state = $1 THEN hold.quantity ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN hold.state = $2 THEN hold.quantity ELSE 0 END), 0)
 		FROM inventory_buckets AS bucket
 		LEFT JOIN bucket_holds AS hold
 			ON hold.inventory_id = bucket.inventory_id AND hold.bucket_id = bucket.bucket_id
@@ -183,7 +183,7 @@ func (d *dependencies) SetReservationsPaused(ctx context.Context, sku string, pa
 	if paused {
 		value = 1
 	}
-	result, err := d.db.ExecContext(ctx, `UPDATE inventory_stock SET reservations_paused = ? WHERE sku = ?`,
+	result, err := d.db.ExecContext(ctx, `UPDATE inventory_stock SET reservations_paused = $1 WHERE sku = $2`,
 		value, sku)
 	if err != nil {
 		return fmt.Errorf("set reservations paused for SKU %q: %w", sku, err)

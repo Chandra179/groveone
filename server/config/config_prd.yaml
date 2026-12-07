@@ -17,7 +17,7 @@ middleware:
     log_query: false
     query_allowlist: []
 
-sqlite:
+postgres:
   dsn: ""
   order_dsn: ""
 

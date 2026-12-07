@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,29 +14,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"groveone/server/internal/inventory"
+	"groveone/server/internal/testpg"
 	"groveone/server/store"
 )
 
 func capacityCheckoutDB(tb testing.TB) *sql.DB {
 	tb.Helper()
-	db, err := store.NewSQLite(context.Background(), filepath.Join(tb.TempDir(), "checkout.db"))
-	require.NoError(tb, err)
-	tb.Cleanup(func() { _ = db.Close() })
-
-	for _, name := range []string{
-		"00002_create_inventory.sql",
-		"00003_create_checkout_requests.sql",
-		"00004_extend_inventory_checkout_and_outbox.sql",
-		"00006_add_stock_invariants.sql",
-		"00007_create_flash_sale.sql",
-	} {
-		migration, readErr := os.ReadFile(filepath.Join("../../store/migrations/sqlite", name))
-		require.NoError(tb, readErr)
-		up, _, found := strings.Cut(string(migration), "-- +goose Down")
-		require.True(tb, found)
-		_, err = db.ExecContext(context.Background(), up)
-		require.NoError(tb, err)
-	}
+	db := testpg.Open(tb, store.InventoryDB).DB
 	return db
 }
 
@@ -63,7 +45,7 @@ func reportCheckoutLatency(b *testing.B, durations []time.Duration) {
 func BenchmarkCheckoutHTTP(b *testing.B) {
 	db := capacityCheckoutDB(b)
 	_, err := db.ExecContext(context.Background(),
-		`INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', ?, ?)`, b.N+1000, b.N+1000)
+		`INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', $1, $2)`, b.N+1000, b.N+1000)
 	require.NoError(b, err)
 	stock := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
 	handler := newCheckoutRouter(db, stock, gatewayToken)

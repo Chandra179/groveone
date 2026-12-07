@@ -26,12 +26,12 @@ func (d *dependencies) ListOrderIDsDueForPaymentExpiry(
 
 	rows, err := d.db.QueryContext(ctx, `SELECT order_id
 		FROM orders
-		WHERE order_state = ?
+		WHERE order_state = $1
 		AND payment_deadline IS NOT NULL
-		AND julianday(payment_deadline) <= julianday(?)
-		AND order_id > ?
+		AND (payment_deadline)::text::timestamptz <= ($2)::text::timestamptz
+		AND order_id > $3
 		ORDER BY order_id
-		LIMIT ?`, StatePendingPayment, now.Format(time.RFC3339Nano), afterOrderID, limit)
+		LIMIT $4`, StatePendingPayment, now.Format(time.RFC3339Nano), afterOrderID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list orders due for payment expiry: %w", err)
 	}

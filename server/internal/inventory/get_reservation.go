@@ -24,7 +24,7 @@ func loadReservation(ctx context.Context, db reservationQuerier, orderID string)
 			UNION ALL
 			SELECT order_id, inventory_id AS sku, quantity FROM bucket_holds
 		) AS hold ON hold.order_id = checkout.order_id
-		WHERE checkout.order_id = ? ORDER BY hold.sku`, orderID)
+		WHERE checkout.order_id = $1 ORDER BY hold.sku`, orderID)
 	if err != nil {
 		return Reservation{}, fmt.Errorf("load inventory reservation: %w", err)
 	}

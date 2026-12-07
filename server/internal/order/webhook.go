@@ -72,10 +72,10 @@ func (d *dependencies) RecordPaymentEvent(ctx context.Context, event PaymentWebh
 
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 	occurredStr := event.OccurredAt.UTC().Format(time.RFC3339Nano)
-	return store.RetrySQLiteBusy(ctx, func() error {
+	return store.RetryPostgresTransaction(ctx, func() error {
 		_, err := d.db.ExecContext(ctx, `INSERT INTO payment_events
 			(event_id, order_id, payment_vendor_tx_id, outcome, occurred_at, received_at)
-			VALUES (?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (event_id) DO NOTHING`,
 			event.EventID, event.OrderID, event.PaymentVendorTxID, event.Outcome, occurredStr, nowStr)
 		if err != nil {

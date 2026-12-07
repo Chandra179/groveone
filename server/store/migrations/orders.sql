@@ -1,4 +1,3 @@
--- +goose Up
 CREATE TABLE orders (
     order_id              TEXT NOT NULL PRIMARY KEY,
     idempotency_key       TEXT NOT NULL,
@@ -45,8 +44,17 @@ CREATE TABLE order_applied_events (
     applied_at  TEXT NOT NULL
 );
 
--- +goose Down
-DROP TABLE order_applied_events;
-DROP TABLE order_inventory_tasks;
-DROP TABLE payment_events;
-DROP TABLE orders;
+CREATE TABLE payment_reconciliations (
+    reconciliation_id    TEXT NOT NULL PRIMARY KEY,
+    order_id             TEXT NOT NULL,
+    event_id             TEXT NOT NULL UNIQUE,
+    payment_vendor_tx_id TEXT NOT NULL,
+    reason               TEXT NOT NULL CHECK (reason IN ('payment_after_release', 'duplicate_payment')),
+    status               TEXT NOT NULL CHECK (status IN ('pending', 'completed', 'failed', 'review_required')),
+    attempts             BIGINT NOT NULL DEFAULT 0,
+    last_error           TEXT NOT NULL DEFAULT '',
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL
+);
+
+CREATE INDEX payment_reconciliations_pending ON payment_reconciliations (status, created_at);

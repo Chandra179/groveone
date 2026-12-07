@@ -7,8 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +18,7 @@ import (
 	"groveone/server/internal/checkout"
 	"groveone/server/internal/inventory"
 	"groveone/server/internal/order"
+	"groveone/server/internal/testpg"
 	"groveone/server/middleware"
 	"groveone/server/router"
 	"groveone/server/store"
@@ -33,19 +32,8 @@ const (
 
 func checkoutDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := store.NewSQLite(t.Context(), filepath.Join(t.TempDir(), "checkout.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-
-	for _, name := range []string{"sqlite/00002_create_inventory.sql", "sqlite/00003_create_checkout_requests.sql", "sqlite/00004_extend_inventory_checkout_and_outbox.sql", "sqlite/00006_add_stock_invariants.sql", "sqlite/00007_create_flash_sale.sql", "orders/00001_create_orders.sql", "orders/00002_create_payment_reconciliations.sql"} {
-		migration, readErr := os.ReadFile(filepath.Join("../../store/migrations", name))
-		require.NoError(t, readErr)
-		up, _, found := strings.Cut(string(migration), "-- +goose Down")
-		require.True(t, found)
-		_, err = db.ExecContext(t.Context(), up)
-		require.NoError(t, err)
-	}
-	_, err = db.ExecContext(t.Context(), `INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', 3, 3), ('pear', 1, 1)`)
+	db := testpg.Open(t, store.InventoryDB, store.OrdersDB).DB
+	_, err := db.ExecContext(t.Context(), `INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('apple', 3, 3), ('pear', 1, 1)`)
 	require.NoError(t, err)
 	return db
 }

@@ -3,40 +3,21 @@ package inventory_test
 import (
 	"context"
 	"database/sql"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"groveone/server/internal/inventory"
+	"groveone/server/internal/testpg"
 	"groveone/server/store"
 )
 
 func capacityInventoryDB(tb testing.TB) *sql.DB {
 	tb.Helper()
-	db, err := store.NewSQLite(context.Background(), filepath.Join(tb.TempDir(), "inventory.db"))
-	require.NoError(tb, err)
-	tb.Cleanup(func() { _ = db.Close() })
-
-	for _, name := range []string{
-		"00002_create_inventory.sql",
-		"00003_create_checkout_requests.sql",
-		"00004_extend_inventory_checkout_and_outbox.sql",
-		"00006_add_stock_invariants.sql",
-		"00007_create_flash_sale.sql",
-	} {
-		migration, readErr := os.ReadFile(filepath.Join("../../store/migrations/sqlite", name))
-		require.NoError(tb, readErr)
-		up, _, found := strings.Cut(string(migration), "-- +goose Down")
-		require.True(tb, found)
-		_, err = db.ExecContext(context.Background(), up)
-		require.NoError(tb, err)
-	}
+	db := testpg.Open(tb, store.InventoryDB).DB
 	return db
 }
 
@@ -62,7 +43,7 @@ func BenchmarkReserveSingleShard(b *testing.B) {
 	db := capacityInventoryDB(b)
 	service := inventory.NewDependencies(&inventory.DependenciesConfig{DB: db})
 	_, err := db.ExecContext(context.Background(),
-		`INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('bench', ?, ?)`, b.N, b.N)
+		`INSERT INTO inventory_stock (sku, available, stock_total) VALUES ('bench', $1, $2)`, b.N, b.N)
 	require.NoError(b, err)
 
 	ctx := context.Background()

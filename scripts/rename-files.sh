@@ -74,16 +74,12 @@ fi
 for f in .env.example .github/workflows/ci.yml; do
 	[ -f "$f" ] || continue
 	sed -i \
-		-e "s|^SQLITE_DSN=$old_name\.db|SQLITE_DSN=$new_name.db|" \
-		-e "s|^ORDER_SQLITE_DSN=$old_name-orders\.db|ORDER_SQLITE_DSN=$new_name-orders.db|" \
 		-e "s|^BADGER_DIR=$old_name|BADGER_DIR=$new_name|" \
 		"$f"
 done
 for f in server/config/config_dev.yaml server/config/config_prd.yaml; do
 	[ -f "$f" ] || continue
 	sed -i \
-		-e "s|dsn: \"$old_name\.db\"|dsn: \"$new_name.db\"|" \
-		-e "s|order_dsn: \"$old_name-orders\.db\"|order_dsn: \"$new_name-orders.db\"|" \
 		-e "s|dir: \"$old_name\"|dir: \"$new_name\"|" \
 		"$f"
 done

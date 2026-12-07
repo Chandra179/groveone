@@ -22,7 +22,7 @@ func (d *dependencies) MarkPendingPayment(ctx context.Context, input MarkPending
 	err := d.runWriteTransactionWithRetry(ctx, func(tx *sql.Tx) error {
 		var state, sessionRef string
 		err := tx.QueryRowContext(ctx, `SELECT checkout_state, COALESCE(session_ref, '')
-			FROM inventory_checkouts WHERE order_id = ?`, input.OrderID).Scan(&state, &sessionRef)
+			FROM inventory_checkouts WHERE order_id = $1`, input.OrderID).Scan(&state, &sessionRef)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrReservationNotFound
 		}
@@ -43,18 +43,18 @@ func (d *dependencies) MarkPendingPayment(ctx context.Context, input MarkPending
 		case checkoutPending:
 			var nonReserved int64
 			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (
-				SELECT order_id, state FROM inventory_holds WHERE order_id = ?
+				SELECT order_id, state FROM inventory_holds WHERE order_id = $1
 				UNION ALL
-				SELECT order_id, state FROM bucket_holds WHERE order_id = ?
-			) WHERE state != ?`, input.OrderID, input.OrderID, holdReserved).Scan(&nonReserved); err != nil {
+				SELECT order_id, state FROM bucket_holds WHERE order_id = $2
+			) WHERE state != $3`, input.OrderID, input.OrderID, holdReserved).Scan(&nonReserved); err != nil {
 				return fmt.Errorf("check reserved holds: %w", err)
 			}
 			if nonReserved > 0 {
 				return ErrCheckoutStateConflict
 			}
 			res, err := tx.ExecContext(ctx, `UPDATE inventory_checkouts
-				SET checkout_state = ?, payment_deadline = ?, session_ref = ?
-				WHERE order_id = ? AND checkout_state = ?`,
+				SET checkout_state = $1, payment_deadline = $2, session_ref = $3
+				WHERE order_id = $4 AND checkout_state = $5`,
 				checkoutPendingPayment, deadline.Format(time.RFC3339Nano), input.SessionRef,
 				input.OrderID, checkoutPending)
 			if err != nil {
@@ -95,7 +95,7 @@ func (d *dependencies) ExpireCheckout(ctx context.Context, orderID string, now t
 	err := d.runWriteTransactionWithRetry(ctx, func(tx *sql.Tx) error {
 		var state, deadlineRaw string
 		err := tx.QueryRowContext(ctx, `SELECT checkout_state, setup_deadline
-			FROM inventory_checkouts WHERE order_id = ?`, orderID).Scan(&state, &deadlineRaw)
+			FROM inventory_checkouts WHERE order_id = $1`, orderID).Scan(&state, &deadlineRaw)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrReservationNotFound
 		}
@@ -117,8 +117,8 @@ func (d *dependencies) ExpireCheckout(ctx context.Context, orderID string, now t
 				return ErrCheckoutStateConflict
 			}
 			res, err := tx.ExecContext(ctx, `UPDATE inventory_checkouts
-				SET checkout_state = ?
-				WHERE order_id = ? AND checkout_state = ?`,
+				SET checkout_state = $1
+				WHERE order_id = $2 AND checkout_state = $3`,
 				checkoutExpired, orderID, checkoutPending)
 			if err != nil {
 				return fmt.Errorf("expire checkout: %w", err)

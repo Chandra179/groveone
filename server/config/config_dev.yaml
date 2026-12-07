@@ -17,9 +17,9 @@ middleware:
     log_query: true
     query_allowlist: ["page", "limit", "cursor"]
 
-sqlite:
-  dsn: "groveone.db"
-  order_dsn: "groveone-orders.db"
+postgres:
+  dsn: ""
+  order_dsn: ""
 
 badger:
   dir: "groveone"

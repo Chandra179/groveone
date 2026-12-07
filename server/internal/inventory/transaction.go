@@ -11,11 +11,11 @@ import (
 )
 
 func (d *dependencies) runWriteTransactionWithRetry(ctx context.Context, apply func(*sql.Tx) error) error {
-	return store.RetrySQLiteBusy(ctx, func() error { return d.runWriteTransaction(ctx, apply) })
+	return store.RetryPostgresTransaction(ctx, func() error { return d.runWriteTransaction(ctx, apply) })
 }
 
 func (d *dependencies) runWriteTransaction(ctx context.Context, apply func(*sql.Tx) error) error {
-	tx, err := d.db.BeginTx(ctx, nil)
+	tx, err := d.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
 		return fmt.Errorf("begin inventory transaction: %w", err)
 	}
@@ -35,7 +35,7 @@ func insertOutboxEvent(ctx context.Context, tx *sql.Tx, id, orderID, kind string
 		return fmt.Errorf("encode %s event: %w", kind, err)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO inventory_outbox (event_id, order_id, event_type, payload, created_at)
-		VALUES (?, ?, ?, ?, ?)`, id, orderID, kind, string(payload), createdAt.Format(time.RFC3339Nano))
+		VALUES ($1, $2, $3, $4, $5)`, id, orderID, kind, string(payload), createdAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return fmt.Errorf("insert %s event: %w", kind, err)
 	}

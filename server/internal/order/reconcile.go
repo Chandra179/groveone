@@ -48,10 +48,10 @@ func (d *dependencies) ReconcileStuckOrders(
 
 	rows, err := d.db.QueryContext(ctx, `SELECT order_id, order_state, updated_at
 		FROM orders
-		WHERE order_state IN (?, ?)
-		AND julianday(updated_at) <= julianday(?)
-		ORDER BY updated_at ASC
-		LIMIT ?`, StatePaidPendingInventory, StateReleasePendingInventory, cutoff, limit)
+		WHERE order_state IN ($1, $2)
+		AND (updated_at)::text::timestamptz <= ($3)::text::timestamptz
+		ORDER BY updated_at::timestamptz ASC
+		LIMIT $4`, StatePaidPendingInventory, StateReleasePendingInventory, cutoff, limit)
 	if err != nil {
 		return StuckOrderReport{}, fmt.Errorf("list stuck orders: %w", err)
 	}
@@ -86,7 +86,7 @@ func (d *dependencies) ReconcileStuckOrders(
 		stuck := &report.Orders[i]
 		var action, status string
 		loadErr := d.db.QueryRowContext(ctx, `SELECT action, status FROM order_inventory_tasks
-			WHERE order_id = ?`, stuck.OrderID).Scan(&action, &status)
+			WHERE order_id = $1`, stuck.OrderID).Scan(&action, &status)
 		switch {
 		case errors.Is(loadErr, sql.ErrNoRows):
 			stuck.TaskStatus = "missing"
@@ -126,7 +126,7 @@ func (d *dependencies) ReconcileStuckOrders(
 
 	for i := range report.Orders {
 		var state string
-		if err := d.db.QueryRowContext(ctx, `SELECT order_state FROM orders WHERE order_id = ?`,
+		if err := d.db.QueryRowContext(ctx, `SELECT order_state FROM orders WHERE order_id = $1`,
 			report.Orders[i].OrderID).Scan(&state); err != nil {
 			report.Failures = append(report.Failures, report.Orders[i].OrderID+": "+err.Error())
 			continue

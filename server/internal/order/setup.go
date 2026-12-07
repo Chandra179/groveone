@@ -26,10 +26,10 @@ func (d *dependencies) ProcessOrderRequested(ctx context.Context, event OrderReq
 	nowStr := now.Format(time.RFC3339Nano)
 
 	var current Order
-	err = store.RetrySQLiteBusy(ctx, func() error {
+	err = store.RetryPostgresTransaction(ctx, func() error {
 		_, execErr := d.db.ExecContext(ctx, `INSERT INTO orders
 			(order_id, idempotency_key, items_json, order_state, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (order_id) DO NOTHING`,
 			event.OrderID, event.IdempotencyKey, string(itemsJSON), StateOrderCreationPending, nowStr, nowStr)
 		if execErr != nil {
@@ -97,10 +97,10 @@ func (d *dependencies) ProcessOrderRequested(ctx context.Context, event OrderReq
 func (d *dependencies) markOrderPendingPayment(ctx context.Context, orderID string, session PaymentSession, deadline time.Time) (Order, error) {
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 	var updated Order
-	err := store.RetrySQLiteBusy(ctx, func() error {
+	err := store.RetryPostgresTransaction(ctx, func() error {
 		_, execErr := d.db.ExecContext(ctx, `UPDATE orders
-			SET order_state = ?, payment_session_id = ?, payment_link = ?, payment_deadline = ?, updated_at = ?
-			WHERE order_id = ? AND order_state = ?`,
+			SET order_state = $1, payment_session_id = $2, payment_link = $3, payment_deadline = $4, updated_at = $5
+			WHERE order_id = $6 AND order_state = $7`,
 			StatePendingPayment, session.SessionID, session.PaymentLink,
 			deadline.UTC().Format(time.RFC3339Nano), nowStr,
 			orderID, StateOrderCreationPending)
@@ -117,10 +117,10 @@ func (d *dependencies) markOrderPendingPayment(ctx context.Context, orderID stri
 func (d *dependencies) markOrderExpired(ctx context.Context, orderID string) (Order, error) {
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 	var updated Order
-	err := store.RetrySQLiteBusy(ctx, func() error {
+	err := store.RetryPostgresTransaction(ctx, func() error {
 		_, execErr := d.db.ExecContext(ctx, `UPDATE orders
-			SET order_state = ?, updated_at = ?
-			WHERE order_id = ? AND order_state = ?`,
+			SET order_state = $1, updated_at = $2
+			WHERE order_id = $3 AND order_state = $4`,
 			StateExpired, nowStr, orderID, StateOrderCreationPending)
 		if execErr != nil {
 			return fmt.Errorf("update order expired: %w", execErr)

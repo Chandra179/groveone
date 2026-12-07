@@ -152,11 +152,11 @@ func (d *dependencies) loadOrCreateFlashRoute(
 		storedInventory sql.NullString
 	)
 
-	err := store.RetrySQLiteBusy(ctx, func() error {
+	err := store.RetryPostgresTransaction(ctx, func() error {
 		return d.db.QueryRowContext(ctx, `INSERT INTO checkout_requests
 			(shopper_id, idempotency_key, fingerprint, order_id, inventory_route,
 			 inventory_id, bucket_id, attempt_version, attempt_state)
-			VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 'none')
+			VALUES ($1, $2, $3, $4, $5, $6, NULL, 0, 'none')
 			ON CONFLICT (shopper_id, idempotency_key) DO UPDATE SET order_id = checkout_requests.order_id
 			RETURNING order_id, fingerprint, inventory_id, bucket_id, attempt_version, attempt_state`,
 			shopperID, key, fingerprint, candidate, primaryRoute, inventoryID).
@@ -182,7 +182,7 @@ func (d *dependencies) loadFlashRoute(ctx context.Context, shopperID, key string
 		storedInventory sql.NullString
 	)
 	err := d.db.QueryRowContext(ctx, `SELECT order_id, inventory_id, bucket_id, attempt_version, attempt_state
-		FROM checkout_requests WHERE shopper_id = ? AND idempotency_key = ?`,
+		FROM checkout_requests WHERE shopper_id = $1 AND idempotency_key = $2`,
 		shopperID, key).Scan(&route.OrderID, &storedInventory, &route.BucketID,
 		&route.AttemptVersion, &route.AttemptState)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -200,8 +200,8 @@ func (d *dependencies) loadFlashRoute(ctx context.Context, shopperID, key string
 
 func (d *dependencies) saveFlashAttempt(ctx context.Context, orderID string, fromVersion, bucketID int64) (bool, error) {
 	result, err := d.db.ExecContext(ctx, `UPDATE checkout_requests
-		SET bucket_id = ?, attempt_version = ?, attempt_state = 'routed'
-		WHERE order_id = ? AND attempt_version = ? AND attempt_state IN ('none', 'rejected')`,
+		SET bucket_id = $1, attempt_version = $2, attempt_state = 'routed'
+		WHERE order_id = $3 AND attempt_version = $4 AND attempt_state IN ('none', 'rejected')`,
 		bucketID, fromVersion+1, orderID, fromVersion)
 	if err != nil {
 		return false, fmt.Errorf("save flash-sale attempt: %w", err)
@@ -215,7 +215,7 @@ func (d *dependencies) saveFlashAttempt(ctx context.Context, orderID string, fro
 
 func (d *dependencies) setFlashAttemptState(ctx context.Context, orderID string, version int64, state string) error {
 	_, err := d.db.ExecContext(ctx, `UPDATE checkout_requests
-		SET attempt_state = ? WHERE order_id = ? AND attempt_version = ?`,
+		SET attempt_state = $1 WHERE order_id = $2 AND attempt_version = $3`,
 		state, orderID, version)
 	if err != nil {
 		return fmt.Errorf("set flash-sale attempt state: %w", err)

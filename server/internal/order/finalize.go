@@ -23,8 +23,8 @@ func (d *dependencies) ProcessPendingPaymentEvents(ctx context.Context, limit in
 	rows, err := d.db.QueryContext(ctx, `SELECT event_id, order_id, payment_vendor_tx_id, outcome, occurred_at
 		FROM payment_events
 		WHERE processed_at IS NULL
-		ORDER BY received_at ASC
-		LIMIT ?`, limit)
+		ORDER BY received_at::timestamptz ASC
+		LIMIT $1`, limit)
 	if err != nil {
 		return 0, fmt.Errorf("list pending payment events: %w", err)
 	}
@@ -68,8 +68,8 @@ func (d *dependencies) processPaymentEvent(ctx context.Context, ev PaymentWebhoo
 	}
 
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
-	return store.RetrySQLiteBusy(ctx, func() error {
-		tx, err := d.db.BeginTx(ctx, nil)
+	return store.RetryPostgresTransaction(ctx, func() error {
+		tx, err := d.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 		if err != nil {
 			return fmt.Errorf("begin finalize tx: %w", err)
 		}
@@ -77,7 +77,7 @@ func (d *dependencies) processPaymentEvent(ctx context.Context, ev PaymentWebhoo
 
 		var orderState, existingTxID string
 		err = tx.QueryRowContext(ctx, `SELECT order_state, COALESCE(payment_vendor_tx_id, '')
-			FROM orders WHERE order_id = ?`, ev.OrderID).Scan(&orderState, &existingTxID)
+			FROM orders WHERE order_id = $1`, ev.OrderID).Scan(&orderState, &existingTxID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrOrderNotFound
 		}
@@ -90,7 +90,7 @@ func (d *dependencies) processPaymentEvent(ctx context.Context, ev PaymentWebhoo
 			// afterwards is refunded without changing that decision.
 			if _, err := tx.ExecContext(ctx, `INSERT INTO payment_reconciliations
 				(reconciliation_id, order_id, event_id, payment_vendor_tx_id, reason, status, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 				ON CONFLICT (event_id) DO NOTHING`,
 				uuid.NewString(), ev.OrderID, ev.EventID, ev.PaymentVendorTxID, reason,
 				reconciliationStatusPending, nowStr, nowStr); err != nil {
@@ -106,8 +106,8 @@ func (d *dependencies) processPaymentEvent(ctx context.Context, ev PaymentWebhoo
 			}
 			if orderState == fromState {
 				res, err := tx.ExecContext(ctx, `UPDATE orders
-					SET order_state = ?, payment_vendor_tx_id = ?, updated_at = ?
-					WHERE order_id = ? AND order_state = ?`,
+					SET order_state = $1, payment_vendor_tx_id = $2, updated_at = $3
+					WHERE order_id = $4 AND order_state = $5`,
 					nextState, ev.PaymentVendorTxID, nowStr, ev.OrderID, fromState)
 				if err != nil {
 					return fmt.Errorf("update order state for payment: %w", err)
@@ -119,7 +119,7 @@ func (d *dependencies) processPaymentEvent(ctx context.Context, ev PaymentWebhoo
 				if changed > 0 {
 					if _, err := tx.ExecContext(ctx, `INSERT INTO order_inventory_tasks
 						(order_id, action, status, created_at)
-						VALUES (?, ?, ?, ?)
+						VALUES ($1, $2, $3, $4)
 						ON CONFLICT (order_id) DO NOTHING`,
 						ev.OrderID, action, taskStatusPending, nowStr); err != nil {
 						return fmt.Errorf("insert inventory task: %w", err)
@@ -128,8 +128,8 @@ func (d *dependencies) processPaymentEvent(ctx context.Context, ev PaymentWebhoo
 			}
 		}
 
-		if _, err := tx.ExecContext(ctx, `UPDATE payment_events SET processed_at = ?
-			WHERE event_id = ? AND processed_at IS NULL`, nowStr, ev.EventID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE payment_events SET processed_at = $1
+			WHERE event_id = $2 AND processed_at IS NULL`, nowStr, ev.EventID); err != nil {
 			return fmt.Errorf("mark payment event processed: %w", err)
 		}
 
@@ -148,9 +148,9 @@ func (d *dependencies) ProcessPendingInventoryTasks(ctx context.Context, limit i
 
 	rows, err := d.db.QueryContext(ctx, `SELECT order_id, action
 		FROM order_inventory_tasks
-		WHERE status = ?
-		ORDER BY created_at ASC
-		LIMIT ?`, taskStatusPending, limit)
+		WHERE status = $1
+		ORDER BY created_at::timestamptz ASC
+		LIMIT $2`, taskStatusPending, limit)
 	if err != nil {
 		return 0, fmt.Errorf("list pending inventory tasks: %w", err)
 	}
@@ -206,15 +206,15 @@ func (d *dependencies) ApplyInventoryResult(ctx context.Context, event Inventory
 	}
 
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
-	return store.RetrySQLiteBusy(ctx, func() error {
-		tx, err := d.db.BeginTx(ctx, nil)
+	return store.RetryPostgresTransaction(ctx, func() error {
+		tx, err := d.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 		if err != nil {
 			return fmt.Errorf("begin inventory result tx: %w", err)
 		}
 		defer func() { _ = tx.Rollback() }()
 
 		res, err := tx.ExecContext(ctx, `INSERT INTO order_applied_events (event_id, order_id, event_type, applied_at)
-			VALUES (?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4)
 			ON CONFLICT (event_id) DO NOTHING`,
 			event.EventID, event.OrderID, "Inventory:"+event.State, nowStr)
 		if err != nil {
@@ -229,15 +229,15 @@ func (d *dependencies) ApplyInventoryResult(ctx context.Context, event Inventory
 		}
 
 		if _, err := tx.ExecContext(ctx, `UPDATE orders
-			SET order_state = ?, updated_at = ?
-			WHERE order_id = ? AND order_state = ?`,
+			SET order_state = $1, updated_at = $2
+			WHERE order_id = $3 AND order_state = $4`,
 			targetState, nowStr, event.OrderID, expectedFrom); err != nil {
 			return fmt.Errorf("finalize order state: %w", err)
 		}
 
 		if _, err := tx.ExecContext(ctx, `UPDATE order_inventory_tasks
-			SET status = ?, completed_at = ?
-			WHERE order_id = ? AND status = ?`,
+			SET status = $1, completed_at = $2
+			WHERE order_id = $3 AND status = $4`,
 			taskStatusCompleted, nowStr, event.OrderID, taskStatusPending); err != nil {
 			return fmt.Errorf("complete inventory task: %w", err)
 		}

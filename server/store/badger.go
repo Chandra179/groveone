@@ -7,7 +7,7 @@ import (
 )
 
 // NewBadger opens an embedded Badger key-value store in the given directory.
-// Embedded like SQLite, so no server or container required.
+// Embedded like PostgreSQL, so no server or container required.
 func NewBadger(dir string) (*badger.DB, error) {
 	opts := badger.DefaultOptions(dir)
 	opts.Logger = nil

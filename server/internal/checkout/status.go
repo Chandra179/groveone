@@ -13,7 +13,7 @@ import (
 func (d *dependencies) loadShopperCheckout(ctx context.Context, shopperID, orderID string) (checkoutStatus, error) {
 	var route string
 	err := d.db.QueryRowContext(ctx, `SELECT inventory_route FROM checkout_requests
-		WHERE order_id = ? AND shopper_id = ?`, orderID, shopperID).Scan(&route)
+		WHERE order_id = $1 AND shopper_id = $2`, orderID, shopperID).Scan(&route)
 	if errors.Is(err, sql.ErrNoRows) {
 		return checkoutStatus{}, inventory.ErrReservationNotFound
 	}

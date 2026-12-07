@@ -29,7 +29,7 @@ func loadOrder(ctx context.Context, db orderQuerier, orderID string) (Order, err
 	err := db.QueryRowContext(ctx, `SELECT order_id, idempotency_key, items_json, order_state,
 		COALESCE(payment_session_id, ''), COALESCE(payment_link, ''), COALESCE(payment_deadline, ''),
 		COALESCE(payment_vendor_tx_id, ''), created_at, updated_at
-		FROM orders WHERE order_id = ?`, orderID).Scan(
+		FROM orders WHERE order_id = $1`, orderID).Scan(
 		&order.OrderID, &order.IdempotencyKey, &itemsJSON, &order.OrderState,
 		&order.PaymentSessionID, &order.PaymentLink, &paymentDeadline,
 		&order.PaymentVendorTxID, &createdAtRaw, &updatedAtRaw,

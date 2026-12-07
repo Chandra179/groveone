@@ -26,7 +26,7 @@ func TestConfigValidateRejectsMissingRequiredValues(t *testing.T) {
 	if err == nil {
 		t.Fatal("Validate() returned nil for an invalid config")
 	}
-	for _, want := range []string{"sqlite.dsn is required", "sqlite.order_dsn is required", "badger.dir is required"} {
+	for _, want := range []string{"POSTGRES_DSN:", "ORDER_POSTGRES_DSN:", "badger.dir is required"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("Validate() error = %q, want %q", err, want)
 		}
@@ -47,9 +47,9 @@ logger:
   level: info
   sampling_initial: 1
   sampling_thereafter: 1
-sqlite:
-  dsn: file.yaml
-  order_dsn: orders.yaml
+postgres:
+  dsn: postgres://test@localhost/inventory_yaml?sslmode=disable
+  order_dsn: postgres://test@localhost/orders_yaml?sslmode=disable
 badger:
   dir: badger.yaml
 `)
@@ -57,19 +57,19 @@ badger:
 		t.Fatal(err)
 	}
 
-	t.Setenv("SQLITE_DSN", "file.env")
-	t.Setenv("ORDER_SQLITE_DSN", "orders.env")
+	t.Setenv("POSTGRES_DSN", "postgres://test@localhost/inventory_env?sslmode=disable")
+	t.Setenv("ORDER_POSTGRES_DSN", "postgres://test@localhost/orders_env?sslmode=disable")
 	t.Setenv("BADGER_DIR", "badger.env")
 
 	cfg, err := Load(configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.SQLite.DSN != "file.env" {
-		t.Errorf("SQLite.DSN = %q, want file.env", cfg.SQLite.DSN)
+	if cfg.Postgres.DSN != "postgres://test@localhost/inventory_env?sslmode=disable" {
+		t.Errorf("Postgres.DSN = %q, want postgres://test@localhost/inventory_env?sslmode=disable", cfg.Postgres.DSN)
 	}
-	if cfg.SQLite.OrderDSN != "orders.env" {
-		t.Errorf("SQLite.OrderDSN = %q, want orders.env", cfg.SQLite.OrderDSN)
+	if cfg.Postgres.OrderDSN != "postgres://test@localhost/orders_env?sslmode=disable" {
+		t.Errorf("Postgres.OrderDSN = %q, want postgres://test@localhost/orders_env?sslmode=disable", cfg.Postgres.OrderDSN)
 	}
 	if cfg.Badger.Dir != "badger.env" {
 		t.Errorf("Badger.Dir = %q, want badger.env", cfg.Badger.Dir)
@@ -90,9 +90,9 @@ logger:
   level: info
   sampling_initial: 1
   sampling_thereafter: 1
-sqlite:
-  dsn: file.yaml
-  order_dsn: orders.yaml
+postgres:
+  dsn: postgres://test@localhost/inventory_yaml?sslmode=disable
+  order_dsn: postgres://test@localhost/orders_yaml?sslmode=disable
 badger:
   dir: badger.yaml
 `)
@@ -100,7 +100,7 @@ badger:
 		t.Fatal(err)
 	}
 
-	t.Setenv("SQLITE_DSN", "")
+	t.Setenv("POSTGRES_DSN", "")
 
 	if _, err := Load(configPath); err == nil {
 		t.Fatal("Load() returned nil for an explicitly empty required override")
@@ -121,9 +121,9 @@ logger:
   level: info
   sampling_initial: 1
   sampling_thereafter: 1
-sqlite:
-  dsn: file.yaml
-  order_dsn: orders.yaml
+postgres:
+  dsn: postgres://test@localhost/inventory_yaml?sslmode=disable
+  order_dsn: postgres://test@localhost/orders_yaml?sslmode=disable
 badger:
   dir: badger.yaml
 unexpected: true

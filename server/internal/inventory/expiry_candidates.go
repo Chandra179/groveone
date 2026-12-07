@@ -26,18 +26,18 @@ func (d *dependencies) ListCheckoutsRequiringSetupExpiry(
 
 	rows, err := d.db.QueryContext(ctx, `SELECT checkout.order_id
 		FROM inventory_checkouts AS checkout
-		WHERE checkout.order_id > ?
+		WHERE checkout.order_id > $1
 		AND (
-			(checkout.checkout_state = ? AND julianday(checkout.setup_deadline) <= julianday(?))
+			(checkout.checkout_state = $2 AND (checkout.setup_deadline)::text::timestamptz <= ($3)::text::timestamptz)
 			OR (
-				checkout.checkout_state = ?
+				checkout.checkout_state = $4
 				AND EXISTS (
 					SELECT 1 FROM (
 						SELECT order_id, state FROM inventory_holds
 						UNION ALL
 						SELECT order_id, state FROM bucket_holds
 					) AS hold
-					WHERE hold.order_id = checkout.order_id AND hold.state = ?
+					WHERE hold.order_id = checkout.order_id AND hold.state = $5
 				)
 				AND NOT EXISTS (
 					SELECT 1 FROM (
@@ -45,12 +45,12 @@ func (d *dependencies) ListCheckoutsRequiringSetupExpiry(
 						UNION ALL
 						SELECT order_id, state FROM bucket_holds
 					) AS hold
-					WHERE hold.order_id = checkout.order_id AND hold.state != ?
+					WHERE hold.order_id = checkout.order_id AND hold.state != $6
 				)
 			)
 		)
 		ORDER BY checkout.order_id
-		LIMIT ?`, afterOrderID, checkoutPending, now.Format(time.RFC3339Nano), checkoutExpired,
+		LIMIT $7`, afterOrderID, checkoutPending, now.Format(time.RFC3339Nano), checkoutExpired,
 		holdReserved, holdReserved, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list checkouts requiring setup expiry: %w", err)

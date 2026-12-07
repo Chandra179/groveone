@@ -5,9 +5,19 @@ on: [push, pull_request, workflow_dispatch]
 jobs:
   ci:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: groveone_ci
+          POSTGRES_DB: groveone_ci
+        options: >-
+          --health-cmd="pg_isready -U postgres -d groveone_ci"
+          --health-interval=5s --health-timeout=3s --health-retries=10
+        ports:
+          - 5432:5432
     env:
-      SQLITE_DSN: lux.db
-      ORDER_SQLITE_DSN: lux-orders.db
+      TEST_POSTGRES_DSN: postgresql://postgres:groveone_ci@127.0.0.1:5432/groveone_ci?sslmode=disable
       BADGER_DIR: lux
     steps:
       - uses: actions/checkout@v4
@@ -47,10 +57,12 @@ jobs:
       - name: Test
         run: go test -short -race -count=1 ./...
 
-      - name: Migrate
+      - name: Migrate twice to verify repeatability
         run: |
-          go run github.com/pressly/goose/v3/cmd/goose@latest -dir server/store/migrations/sqlite sqlite3 "$SQLITE_DSN" up
-          go run github.com/pressly/goose/v3/cmd/goose@latest -dir server/store/migrations/orders sqlite3 "$ORDER_SQLITE_DSN" up
+          export POSTGRES_MIGRATION_DSN="$TEST_POSTGRES_DSN"
+          export ORDER_POSTGRES_MIGRATION_DSN="$TEST_POSTGRES_DSN"
+          make migrate-up
+          make migrate-up
 
       - name: Build
         run: go build ./...

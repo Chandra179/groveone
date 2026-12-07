@@ -53,9 +53,9 @@ func (d *dependencies) loadOrCreateCheckoutRoute(ctx context.Context, shopperID,
 
 	// The conflict branch returns the original route and order ID in the same
 	// statement. The write completes before inventory can see the request.
-	err := store.RetrySQLiteBusy(ctx, func() error {
+	err := store.RetryPostgresTransaction(ctx, func() error {
 		return d.db.QueryRowContext(ctx, `INSERT INTO checkout_requests
-			(shopper_id, idempotency_key, fingerprint, order_id, inventory_route) VALUES (?, ?, ?, ?, ?)
+			(shopper_id, idempotency_key, fingerprint, order_id, inventory_route) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (shopper_id, idempotency_key) DO UPDATE SET order_id = checkout_requests.order_id
 			RETURNING order_id, inventory_route, fingerprint`,
 			shopperID, key, fingerprint, candidate, primaryRoute).Scan(&orderID, &route, &storedFingerprint)
