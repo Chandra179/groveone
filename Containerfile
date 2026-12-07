@@ -9,7 +9,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/lux-server ./server/cmd/groveone \
     && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/groveone-migrate ./server/cmd/migrate
 
-FROM docker.io/library/alpine:3.22
+FROM docker.io/library/alpine:3.25
 
 RUN apk add --no-cache ca-certificates \
     && addgroup -S lux \
